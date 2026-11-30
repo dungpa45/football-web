@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Transfermarkt Top 30 - Futball Stats{% endblock %}
+{% block content %}
+<div class="container">
+    <div class="page-header glass">
+        <i class="fas fa-coins" style="font-size:2.2em; color:var(--accent-light);"></i>
+        <div>
+            <div class="title">Most Valuable Players</div>
+            <div class="subtitle">
+                Top 30 · Transfermarkt
+                {% if updated_at %}
+                · Updated {{ updated_at.strftime('%Y-%m-%d %H:%M UTC') }}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div style="margin-bottom:16px;">
+        <a href="{{ url_for('fm_home') }}" class="btn btn-outline">
+            <i class="fas fa-arrow-left"></i> Home
+        </a>
+    </div>
+
+    {% if players %}
+    <div class="table-card glass">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Player</th>
+                    <th>Position</th>
+                    <th>Age</th>
+                    <th>Club</th>
+                    <th>Market value</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for player in players %}
+                <tr>
+                    <td>{{ player.rank }}</td>
+                    <td>
+                        {% if player.fotmob_id %}
+                        <a href="{{ url_for('fm_player', player_id=player.fotmob_id) }}" class="player-cell">
+                            {% if player.image_url %}
+                            <img src="{{ player.image_url }}" alt="{{ player.player }}" loading="lazy">
+                            {% endif %}
+                            <span>{{ player.player }}</span>
+                        </a>
+                        {% else %}
+                        <span class="player-cell">
+                            {% if player.image_url %}
+                            <img src="{{ player.image_url }}" alt="{{ player.player }}" loading="lazy">
+                            {% endif %}
+                            <span>{{ player.player }}</span>
+                        </span>
+                        {% endif %}
+                    </td>
+                    <td>{{ player.position or '—' }}</td>
+                    <td>{{ player.age if player.age is not none else '—' }}</td>
+                    <td>{{ player.club or '—' }}</td>
+                    <td class="stat-bold">{{ player.market_value or '—' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="glass competition-coverage" role="status">
+        <p>Transfermarkt data is not available yet. The background worker will show the list after its first successful refresh.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

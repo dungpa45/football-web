@@ -20,6 +20,7 @@ from fotmob import (
     get_available_seasons, get_player_info,
     get_team_info, get_team_squad, get_team_coach, get_team_venue,
     get_team_coach_history,
+    get_team_stats, get_team_stat,
     get_top_all_leagues, get_top_ga_all_leagues, get_top_rating_all_leagues,
 )
 from honours_db import (
@@ -137,6 +138,32 @@ def healthz():
     return jsonify(status="ok")
 
 
+@app.route("/api/transfermarkt/players")
+def fm_transfermarkt_players():
+    snapshot = my_db["transfermark"].find_one(
+        {"_id": "most_valuable_players"},
+        {"_id": 0},
+    )
+    if snapshot is None:
+        return jsonify(error="Transfermarkt data has not been collected yet"), 503
+    return jsonify(snapshot)
+
+
+@app.route("/transfermarkt")
+def fm_transfermarkt():
+    snapshot = my_db["transfermark"].find_one(
+        {"_id": "most_valuable_players"},
+        {"_id": 0},
+    )
+    players = snapshot.get("players", [])[:30] if snapshot else []
+    updated_at = snapshot.get("updated_at") if snapshot else None
+    return render_template(
+        "transfermarkt.html",
+        players=players,
+        updated_at=updated_at,
+    )
+
+
 @app.route("/readyz")
 def readyz():
     try:
@@ -175,6 +202,30 @@ def fm_standings():
     ctx = _ctx()
     standings, legend = get_standings(ctx["current_league"], ctx["current_season"])
     return render_template("standings.html", standings=standings, legend=legend, **ctx)
+
+
+@app.route("/team-stats")
+def fm_team_stats():
+    ctx = _ctx()
+    stats = get_team_stats(ctx["current_league"], ctx["current_season"])
+    return render_template("team_stats.html", team_stats=stats, **ctx)
+
+
+@app.route("/api/team-stats/<stat_key>")
+def fm_team_stat_data(stat_key):
+    ctx = _ctx()
+    result = get_team_stat(ctx["current_league"], ctx["current_season"], stat_key)
+    if result is None:
+        abort(404)
+    if result["error"]:
+        return jsonify(error=result["error"]), 503
+    return jsonify(rows=[
+        {
+            **row,
+            "url": url_for("fm_team", team_id=row["team_id"]),
+        }
+        for row in result["rows"]
+    ])
 
 
 @app.route("/topscorers")

@@ -11,7 +11,7 @@
 <body>
     <nav class="navbar">
         <a href="{{ url_for('fm_home') }}" class="logo"><i class="fas fa-futbol"></i> Futball</a>
-        {% if request.endpoint != 'fm_home' %}
+        {% if request.endpoint not in ('fm_home', 'fm_transfermarkt') %}
         <button class="nav-toggle" onclick="document.querySelector('.nav-form').classList.toggle('nav-open')" aria-label="Menu">
             <i class="fas fa-bars"></i>
         </button>
@@ -31,6 +31,7 @@
             <button type="submit" formaction="{{ url_for('fm_topassists') }}">Top Assists</button>
             <button type="submit" formaction="{{ url_for('fm_topga') }}">G+A</button>
             <a href="{{ url_for('fm_all_topscorers') }}" class="nav-link" style="font-size:0.82em;">🌍 All Leagues</a>
+            <a href="{{ url_for('fm_team_stats', league=current_league, season=current_season) }}" class="nav-link" style="font-size:0.82em;">Team Stats</a>
         </form>
         {% endif %}
     </nav>

@@ -1,5 +1,6 @@
 import base64
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
@@ -29,6 +30,151 @@ class AppBehaviorTests(unittest.TestCase):
         response = self.client.get("/healthz")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"status": "ok"})
+
+    def test_transfermarkt_endpoint_returns_latest_worker_snapshot(self):
+        snapshot = {
+            "players": [{"rank": 1, "player": "Player", "club": "Club"}],
+            "updated_at": "2026-11-27T00:00:00Z",
+        }
+        with patch.object(app_module, "my_db") as database:
+            database.__getitem__.return_value.find_one.return_value = snapshot
+            response = self.client.get("/api/transfermarkt/players")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["players"], snapshot["players"])
+        database.__getitem__.return_value.find_one.assert_called_once_with(
+            {"_id": "most_valuable_players"},
+            {"_id": 0},
+        )
+
+    def test_transfermarkt_endpoint_reports_missing_snapshot(self):
+        with patch.object(app_module, "my_db") as database:
+            database.__getitem__.return_value.find_one.return_value = None
+            response = self.client.get("/api/transfermarkt/players")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("has not been collected yet", response.json["error"])
+
+    def test_home_links_to_transfermarkt_top_30(self):
+        response = self.client.get("/")
+        page = BeautifulSoup(response.data, "html.parser")
+        link = page.select_one('a[href="/transfermarkt"]')
+
+        self.assertIsNotNone(link)
+        self.assertIn("Transfermarkt Top 30", link.get_text())
+
+    def test_transfermarkt_page_renders_only_top_30_players(self):
+        snapshot = {
+            "players": [
+                {
+                    "rank": rank,
+                    "player": f"Player {rank}",
+                    "position": "Midfielder",
+                    "age": 20 + rank,
+                    "club": "Club",
+                    "market_value": "€100.00M",
+                    "profile_url": f"https://example.com/player/{rank}",
+                    "fotmob_id": rank,
+                    "image_url": f"https://images.fotmob.com/image_resources/playerimages/{rank}.png",
+                }
+                for rank in range(1, 32)
+            ],
+            "updated_at": datetime(2026, 11, 27, tzinfo=timezone.utc),
+        }
+        with patch.object(app_module, "my_db") as database:
+            database.__getitem__.return_value.find_one.return_value = snapshot
+            response = self.client.get("/transfermarkt")
+
+        self.assertEqual(response.status_code, 200)
+        page = BeautifulSoup(response.data, "html.parser")
+        rows = page.select(".table-card tbody tr")
+        self.assertEqual(len(rows), 30)
+        self.assertIn("Club", rows[0].get_text())
+        self.assertIn("Player 30", rows[-1].get_text())
+        self.assertNotIn("Player 31", page.get_text())
+        self.assertEqual(rows[0].select_one("a.player-cell")["href"], "/player/1")
+        self.assertEqual(
+            rows[0].select_one("img")["src"],
+            "https://images.fotmob.com/image_resources/playerimages/1.png",
+        )
+        self.assertNotIn("example.com", str(page))
+
+    def test_transfermarkt_page_explains_when_worker_has_no_snapshot(self):
+        with patch.object(app_module, "my_db") as database:
+            database.__getitem__.return_value.find_one.return_value = None
+            response = self.client.get("/transfermarkt")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"not available yet", response.data)
+
+    def test_team_stats_page_shows_top_three_and_expand_action(self):
+        stats = [
+            {
+                "title": "Clean sheets",
+                "category": None,
+                "preview_rows": [
+                    {"team_id": 10, "team_name": "Arsenal", "value": 7},
+                    {"team_id": 20, "team_name": "Brighton", "value": 6},
+                    {"team_id": 30, "team_name": "Liverpool", "value": 5},
+                ],
+                "has_more": True,
+            },
+        ]
+        with patch.object(app_module, "get_team_stats", return_value=stats) as get_stats:
+            response = self.client.get("/team-stats?league=epl&season=2025%2F2026")
+
+        self.assertEqual(response.status_code, 200)
+        get_stats.assert_called_once_with("epl", "2025/2026")
+        page = BeautifulSoup(response.data, "html.parser")
+        cards = page.select(".team-stat-card")
+        self.assertEqual(len(cards), 1)
+        self.assertIn("Arsenal", cards[0].get_text())
+        self.assertNotIn("Top Stat", page.get_text())
+        self.assertIn('href="/team/10"', str(cards[0]))
+        self.assertEqual(len(cards[0].select("ol:first-of-type li")), 3)
+        expand = cards[0].select_one(".team-stat-expand")
+        self.assertEqual(expand.select_one(".team-stat-expand-label").get_text(strip=True), "Expand")
+        self.assertEqual(expand["aria-expanded"], "false")
+        self.assertIsNotNone(cards[0].select_one(".team-stat-extra[hidden]"))
+        self.assertEqual(len(page.select(".team-stats-filters select")), 2)
+
+    def test_team_stat_data_endpoint_returns_expanded_rows(self):
+        result = {
+            "rows": [{
+                "team_id": 20,
+                "team_name": "Other",
+                "value": 6,
+            }],
+            "error": None,
+        }
+        with patch.object(app_module, "get_team_stat", return_value=result) as get_stat:
+            response = self.client.get(
+                "/api/team-stats/clean_sheet_team?league=epl&season=2025%2F2026"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        get_stat.assert_called_once_with("epl", "2025/2026", "clean_sheet_team")
+        self.assertEqual(response.json["rows"][0]["team_name"], "Other")
+        self.assertEqual(response.json["rows"][0]["url"], "/team/20")
+
+    def test_transfermarkt_page_does_not_link_unmatched_players_externally(self):
+        snapshot = {
+            "players": [{
+                "rank": 1,
+                "player": "Unmatched Player",
+                "profile_url": "https://www.transfermarkt.com/player",
+            }],
+            "updated_at": datetime(2026, 11, 27, tzinfo=timezone.utc),
+        }
+        with patch.object(app_module, "my_db") as database:
+            database.__getitem__.return_value.find_one.return_value = snapshot
+            response = self.client.get("/transfermarkt")
+
+        page = BeautifulSoup(response.data, "html.parser")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Unmatched Player", page.get_text())
+        self.assertIsNone(page.select_one('a[href*="transfermarkt.com"]'))
+        self.assertIsNone(page.select_one(".table-card tbody img"))
 
     def test_all_league_tabs_render_rating_and_missing_data(self):
         player = {

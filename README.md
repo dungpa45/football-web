@@ -5,9 +5,11 @@ A Flask app for football statistics powered by FotMob, with MongoDB-backed cachi
 ## Features
 
 - Standings and season statistics for Europe's Top 5 leagues.
+- Team-stat leaderboards by league and season, including clean sheets, cards, xG, possession, and defensive metrics.
 - Top scorers, assists, G+A, and player ratings.
 - League-only or all-club-competitions rankings, with explicit data-coverage notices.
 - Player and team profiles, plus admin-managed honours.
+- Transfermarkt market values refreshed by a separate scheduled worker.
 
 ## Quick start
 
@@ -21,7 +23,7 @@ A Flask app for football statistics powered by FotMob, with MongoDB-backed cachi
 
 4. Open [http://127.0.0.1:5001](http://127.0.0.1:5001).
 
-Docker runs only the app; the code reads the Atlas configuration supplied through `.env`. For production, configure HTTPS, Atlas network access, and restricted admin access before exposing the app.
+Docker runs the app and a separate Transfermarkt worker. The worker's image includes Playwright and Chromium; the app image does not. It refreshes the top 30 players daily, matches names to FotMob profiles where possible, and stores the latest successful snapshot in MongoDB. Matched players link to their in-app profiles and use FotMob headshots; unmatched players remain unlinked. Failed refreshes are retried hourly. Open **Transfermarkt Top 30** from Home or use `/api/transfermarkt/players` for JSON. Both containers use the MongoDB settings supplied through `.env`. For production, configure HTTPS, Atlas network access, and restricted admin access before exposing the app.
 
 ## Documentation
 

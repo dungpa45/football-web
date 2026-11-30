@@ -1,0 +1,18 @@
+FROM python:3.11-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+WORKDIR /football-web
+
+RUN groupadd --system app && useradd --system --gid app app
+
+COPY requirements.transfermark.txt .
+RUN pip install --no-cache-dir -r requirements.transfermark.txt \
+    && playwright install --with-deps chromium
+
+COPY --chown=app:app . .
+
+USER app
+CMD ["python", "transfermark_worker.py"]

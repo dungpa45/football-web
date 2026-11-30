@@ -249,6 +249,120 @@ def get_top_rating(league_key, season=None, limit=20):
     return _fetch_stat(league_key, "rating", season, limit)
 
 
+def _team_stat_page(league_key, season):
+    current_data = get_league_page(league_key)
+    if not isinstance(current_data, dict):
+        raise requests.RequestException("FotMob league data is unavailable")
+    current_seasons = current_data.get("allAvailableSeasons") or []
+    if not season or (current_seasons and season == current_seasons[0]):
+        return current_data
+
+    data = get_league_page(league_key, season)
+    if not isinstance(data, dict):
+        raise requests.RequestException(
+            f"FotMob team statistics are unavailable for {season}"
+        )
+    return data
+
+
+def _normalize_team_stat_row(row):
+    team_id = row.get("TeamId", row.get("teamId"))
+    if isinstance(team_id, str) and team_id.isdigit():
+        team_id = int(team_id)
+    if not isinstance(team_id, int) or team_id <= 0:
+        return None
+
+    team_name = row.get("ParticipantName") or row.get("name")
+    if not isinstance(team_name, str) or not team_name.strip():
+        return None
+
+    value = row.get("StatValue", row.get("value"))
+    if value is None and isinstance(row.get("stat"), dict):
+        value = row["stat"].get("value")
+    return {"team_id": team_id, "team_name": team_name, "value": value}
+
+
+def _team_stat_metadata(entry):
+    stat_url = entry.get("fetchAllUrl")
+    key = entry.get("name")
+    if not isinstance(key, str) or not key:
+        key = stat_url.rsplit("/", 1)[-1].removesuffix(".json") if stat_url else ""
+
+    category = entry.get("category")
+    return {
+        "key": key,
+        "title": entry.get("header") or key or "Team statistic",
+        "category": None if category == "Top Stat" else category,
+        "preview_rows": [
+            normalized
+            for row in entry.get("topThree", [])
+            if isinstance(row, dict)
+            and (normalized := _normalize_team_stat_row(row)) is not None
+        ],
+        "has_more": bool(stat_url),
+    }
+
+
+def _fetch_team_stat(entry, ttl):
+    stat_url = entry.get("fetchAllUrl")
+    if not isinstance(stat_url, str) or not stat_url.startswith(DATA_URL + "/"):
+        raise requests.RequestException("FotMob team statistic is missing a valid URL")
+
+    cache_key = f"team-stat:v1:{stat_url}"
+    rows = get_cached(cache_key)
+    if rows is None:
+        data = _fetch_json(stat_url)
+        if not isinstance(data, dict):
+            raise requests.RequestException("FotMob returned invalid team-stat data")
+        top_lists = data.get("TopLists") or []
+        rows = top_lists[0].get("StatList") if top_lists else None
+        if not isinstance(rows, list):
+            raise requests.RequestException(
+                f"FotMob returned no team-stat dataset for {entry.get('name')}"
+            )
+        set_cached(cache_key, rows, ttl)
+
+    normalized_rows = []
+    for row in rows:
+        if isinstance(row, dict):
+            normalized = _normalize_team_stat_row(row)
+            if normalized is not None:
+                normalized_rows.append(normalized)
+    return normalized_rows
+
+
+def get_team_stats(league_key, season=None):
+    """Return FotMob's embedded top-three previews without fetching stat feeds."""
+    league_data = _team_stat_page(league_key, season)
+    entries = (league_data.get("stats") or {}).get("teams") or []
+    if not isinstance(entries, list):
+        raise requests.RequestException("FotMob returned invalid team-stat metadata")
+
+    if not all(isinstance(entry, dict) for entry in entries):
+        raise requests.RequestException("FotMob returned invalid team-stat metadata")
+    return [_team_stat_metadata(entry) for entry in entries]
+
+
+def get_team_stat(league_key, season, stat_key):
+    """Fetch one complete team-stat leaderboard when requested."""
+    league_data = _team_stat_page(league_key, season)
+    entries = (league_data.get("stats") or {}).get("teams") or []
+    entry = next(
+        (item for item in entries
+         if isinstance(item, dict) and item.get("name") == stat_key),
+        None,
+    )
+    if entry is None:
+        return None
+
+    try:
+        rows = _fetch_team_stat(entry, _season_ttl(season, league_data))
+    except (requests.RequestException, json.JSONDecodeError) as exc:
+        logger.warning("Could not fetch FotMob team statistic %s: %s", stat_key, exc)
+        return {"rows": [], "error": "Temporarily unavailable"}
+    return {"rows": rows, "error": None}
+
+
 # ============================================================
 # =============== PLAYER INFO ================================
 # ============================================================

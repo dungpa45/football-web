@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block title %}Team Stats - {{ league_name }}{% endblock %}
+{% block content %}
+<div class="container">
+    <div class="page-header glass top-all-header">
+        <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ league_id }}.png" alt="">
+        <div>
+            <div class="title">Team Statistics</div>
+            <div class="subtitle">{{ league_name }} · {{ current_season }} · FotMob</div>
+        </div>
+        <form method="GET" class="team-stats-filters">
+            <select name="league" aria-label="League">
+                {% for key, league in leagues.items() %}
+                <option value="{{ key }}" {% if current_league == key %}selected{% endif %}>{{ league.name }}</option>
+                {% endfor %}
+            </select>
+            <select name="season" aria-label="Season">
+                {% for season in seasons %}
+                <option value="{{ season }}" {% if current_season == season %}selected{% endif %}>{{ season }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-primary">Show</button>
+        </form>
+    </div>
+
+    {% if team_stats %}
+    <div class="team-stats-grid">
+        {% for stat in team_stats %}
+        <section class="glass team-stat-card">
+            <h2>{{ stat.title }}</h2>
+            {% if stat.category %}
+            <div class="team-stat-category">{{ stat.category }}</div>
+            {% endif %}
+            {% if stat.preview_rows %}
+            <ol>
+                {% for team in stat.preview_rows %}
+                <li>
+                    <span class="team-stat-rank">{{ loop.index }}</span>
+                    <a href="{{ url_for('fm_team', team_id=team.team_id) }}" class="team-cell">
+                        <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team.team_id }}.png"
+                             alt="" loading="lazy">
+                        <span>{{ team.team_name }}</span>
+                    </a>
+                    <strong>{{ team.value }}</strong>
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+            <p class="team-stat-message">No preview data for this season.</p>
+            {% endif %}
+            {% if stat.has_more %}
+            <ol class="team-stat-extra" hidden></ol>
+            <p class="team-stat-message" role="status" hidden></p>
+            <button type="button" class="team-stat-expand"
+                    data-url="{{ url_for('fm_team_stat_data', stat_key=stat.key, league=current_league, season=current_season) }}"
+                    aria-expanded="false">
+                <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                <span class="team-stat-expand-label">Expand</span>
+            </button>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="glass competition-coverage" role="status">
+        <p>FotMob has not published team statistics for this league and season.</p>
+    </div>
+    {% endif %}
+</div>
+<script>
+document.querySelectorAll('.team-stat-expand').forEach(button => {
+    button.addEventListener('click', async () => {
+        const card = button.closest('.team-stat-card');
+        const extraRows = card.querySelector('.team-stat-extra');
+        const status = card.querySelector('.team-stat-message');
+
+        if (!extraRows.hidden) {
+            extraRows.hidden = true;
+            button.querySelector('.team-stat-expand-label').textContent = 'Expand';
+            button.querySelector('i').className = 'fas fa-chevron-down';
+            button.setAttribute('aria-expanded', 'false');
+            return;
+        }
+
+        if (button.dataset.loaded !== 'true') {
+            button.disabled = true;
+            button.setAttribute('aria-busy', 'true');
+            button.querySelector('i').className = 'fas fa-spinner fa-spin';
+            status.hidden = true;
+            try {
+                const response = await fetch(button.dataset.url);
+                const data = await response.json();
+                if (!response.ok) {
+                    throw new Error(data.error || 'Could not load team stats');
+                }
+
+                data.rows.slice(3).forEach((team, index) => {
+                    const row = document.createElement('li');
+                    const rank = document.createElement('span');
+                    rank.className = 'team-stat-rank';
+                    rank.textContent = String(index + 4);
+
+                    const link = document.createElement('a');
+                    link.className = 'team-cell';
+                    link.href = team.url;
+                    const logo = document.createElement('img');
+                    logo.src = `https://images.fotmob.com/image_resources/logo/teamlogo/${team.team_id}.png`;
+                    logo.alt = '';
+                    logo.loading = 'lazy';
+                    const name = document.createElement('span');
+                    name.textContent = team.team_name;
+                    link.append(logo, name);
+
+                    const value = document.createElement('strong');
+                    value.textContent = team.value ?? '—';
+                    row.append(rank, link, value);
+                    extraRows.append(row);
+                });
+                button.dataset.loaded = 'true';
+            } catch (error) {
+                status.textContent = error.message;
+                status.hidden = false;
+                button.querySelector('i').className = 'fas fa-chevron-down';
+                button.disabled = false;
+                button.removeAttribute('aria-busy');
+                return;
+            }
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
+        }
+
+        extraRows.hidden = false;
+        button.querySelector('.team-stat-expand-label').textContent = 'Collapse';
+        button.querySelector('i').className = 'fas fa-chevron-up';
+        button.setAttribute('aria-expanded', 'true');
+    });
+});
+</script>
+{% endblock %}

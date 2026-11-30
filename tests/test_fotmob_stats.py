@@ -9,6 +9,78 @@ import fotmob
 
 
 class FotmobStatsTests(unittest.TestCase):
+    def test_team_stats_uses_embedded_top_three_without_fetching_feeds(self):
+        page = {
+            "allAvailableSeasons": ["2026/2027"],
+            "stats": {
+                "teams": [
+                    {
+                        "header": "Clean sheets",
+                        "category": "Top Stat",
+                        "name": "clean_sheet_team",
+                        "fetchAllUrl": "https://data.fotmob.com/stats/47/season/36781/clean_sheet_team.json",
+                        "topThree": [{
+                            "name": "Team",
+                            "teamId": 10,
+                            "value": 7,
+                        }],
+                    },
+                    {
+                        "header": "Yellow cards",
+                        "category": "Discipline",
+                        "name": "total_yel_card_team",
+                        "fetchAllUrl": "https://data.fotmob.com/stats/47/season/36781/total_yel_card_team.json",
+                        "topThree": [{
+                            "name": "Other",
+                            "teamId": 20,
+                            "value": 21,
+                        }],
+                    },
+                ]
+            },
+        }
+        with patch.object(fotmob, "get_league_page", return_value=page), patch.object(
+            fotmob, "_fetch_json"
+        ) as fetch:
+            result = fotmob.get_team_stats("epl", "2026/2027")
+
+        fetch.assert_not_called()
+        self.assertEqual(result[0]["preview_rows"][0], {
+            "team_id": 10, "team_name": "Team", "value": 7,
+        })
+        self.assertIsNone(result[0]["category"])
+        self.assertEqual(result[1]["category"], "Discipline")
+        self.assertTrue(result[0]["has_more"])
+
+    def test_expanding_team_stat_fetches_and_caches_only_requested_feed(self):
+        page = {
+            "allAvailableSeasons": ["2026/2027"],
+            "stats": {"teams": [{
+                "name": "clean_sheet_team",
+                "fetchAllUrl": "https://data.fotmob.com/stats/47/season/36781/clean_sheet_team.json",
+            }]},
+        }
+        stored = {}
+        rows = [
+            {"TeamId": 10, "ParticipantName": "Team", "StatValue": 7},
+            {"TeamId": 20, "ParticipantName": "Other", "StatValue": 6},
+        ]
+        with patch.object(fotmob, "get_league_page", return_value=page), patch.object(
+            fotmob, "get_cached", side_effect=stored.get
+        ), patch.object(
+            fotmob, "_fetch_json", return_value={"TopLists": [{"StatList": rows}]}
+        ) as fetch, patch.object(
+            fotmob, "set_cached", side_effect=lambda key, data, ttl: stored.update({key: data})
+        ):
+            result = fotmob.get_team_stat("epl", "2026/2027", "clean_sheet_team")
+
+        fetch.assert_called_once_with(
+            "https://data.fotmob.com/stats/47/season/36781/clean_sheet_team.json"
+        )
+        self.assertEqual(result["rows"][1], {
+            "team_id": 20, "team_name": "Other", "value": 6,
+        })
+
     def test_all_league_tabs_join_full_ratings_without_changing_ranks_or_cache(self):
         leagues = {key: fotmob.LEAGUES[key] for key in ("epl", "bundes")}
         source = {

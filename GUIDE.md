@@ -6,6 +6,8 @@ A Flask app for football standings, player and team profiles, top scorers, assis
 
 ## Statistics and competition coverage
 
+The **Team Stats** page shows FotMob's published team-level stat leaderboards for the selected league and season. It includes available attacking, defending, discipline, and general metrics; individual stat feeds can be unavailable independently. Use the league and season selectors on the page to compare competitions and seasons.
+
 In **League only** mode, Top All Leagues includes each player's average FotMob rating for the selected league season on the Scorers, Assists, and G+A tabs. Ratings use the shared league-stat cache, do not change the ranking, and exclude cup matches. Missing ratings are shown as `—`; rating request failures are logged without hiding the other statistics.
 Ratings above 8 use a solid green badge; ratings above 7 up to 8 use a light green badge.
 G+A shows the `(goals+assists)` breakdown only when both values are available, including actual zero values. If either is missing, only the total is displayed.
@@ -31,7 +33,7 @@ All-club rating is an approximate weighted mean of published competition average
 
 5. Open [http://127.0.0.1:5001](http://127.0.0.1:5001). `/healthz` reports process liveness; `/readyz` checks Atlas connectivity.
 
-Compose starts only the app and loads `.env` as runtime environment variables with `env_file`. It does not construct or override a MongoDB URI; `mongo.py` resolves the Atlas configuration and selects the database. `.env` remains excluded from the image and Git. The former standalone Atlas Compose file is no longer needed.
+Compose starts the app and a separate Transfermarkt worker, loading `.env` for both with `env_file`. Only the worker image includes Playwright and Chromium. It stores a daily top-30 snapshot in MongoDB and matches names to FotMob profiles where possible; matched players link to their in-app profiles and use FotMob headshots. The app displays the list on the Transfermarkt page and exposes JSON at `/api/transfermarkt/players`. It does not construct or override a MongoDB URI; `mongo.py` resolves the Atlas configuration and selects the database. `.env` remains excluded from the image and Git. The former standalone Atlas Compose file is no longer needed.
 
 Ensure the Atlas network access list permits the server's outbound IP and that its database user has the required access. Keep using the intended existing Atlas database; changing `MONGO_DB_NAME` or `MONGO_URI` does not move honours data automatically.
 
