@@ -29,3 +29,13 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - from club_stats import is_current_season_cached; raise SystemExit(0 if is_current_season_cached() else 1)
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 15m

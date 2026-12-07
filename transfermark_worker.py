@@ -8,6 +8,7 @@ from playwright.sync_api import Error as PlaywrightError
 from pymongo.errors import PyMongoError
 import requests
 
+import club_stats
 from mongo import my_db
 from transfermark import get_most_valuable_players
 
@@ -119,6 +120,8 @@ def main():
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    club_stats.start_current_season_refresh()
+    club_stats.start_historical_season_refresh()
     while True:
         try:
             refresh_market_values()

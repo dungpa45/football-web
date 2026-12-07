@@ -18,7 +18,7 @@ Coverage includes domestic cups, league cups, supercups, UEFA competitions and t
 
 When a supercup has no competition-level player feed, completed eligible fixtures are read from FotMob's match-details API and cached individually. Goals, assists, minutes, and rated appearances are normalized into the same season totals without fetching player profiles or counting a match twice. Match identity, lineup coverage, and goals are validated against the final score. Unused substitutes do not add appearances; own goals and shootout goals do not add player goals. Missing xG/xA values remain unavailable rather than becoming zero. Failed or incomplete match data remains visible in the coverage warning and is retried rather than cached as a complete result.
 
-All-club rating is an approximate weighted mean of published competition averages, using the number of rated appearances rather than an unweighted mean. Unrated matches are excluded. Minutes, appearances, xG, and xA show `—` when coverage cannot establish a full total. All three tabs share a season-total cache (15 minutes for the current season, 24 hours for past seasons); cold loads fetch competition datasets with at most five workers rather than fetching individual player profiles. Builds are serialized within each application worker to avoid duplicate cold-load fan-outs. Transiently incomplete aggregates are not cached, so a later visit can retry failed feeds while reusing successful datasets.
+All-club rating is an approximate weighted mean of published competition averages, using the number of rated appearances rather than an unweighted mean. Unrated matches are excluded. Minutes, appearances, xG, and xA show `—` when coverage cannot establish a full total. All three tabs share a season-total cache (15 minutes for the current season, 24 hours for past seasons); cold loads fetch competition datasets with at most five workers rather than fetching individual player profiles. The independent Transfermarkt worker refreshes the current season every 10 minutes and historical seasons every 24 hours through shared MongoDB. The app remains available while those background warm-ups run. Incomplete aggregates are cached for the same TTL, then retried on the next worker refresh.
 
 ## Run with Docker Compose and MongoDB Atlas
 
@@ -33,7 +33,7 @@ All-club rating is an approximate weighted mean of published competition average
 
 5. Open [http://127.0.0.1:5001](http://127.0.0.1:5001). `/healthz` reports process liveness; `/readyz` checks Atlas connectivity.
 
-Compose starts the app and a separate Transfermarkt worker, loading `.env` for both with `env_file`. Only the worker image includes Playwright and Chromium. It stores a daily top-30 snapshot in MongoDB and matches names to FotMob profiles where possible; matched players link to their in-app profiles and use FotMob headshots. The app displays the list on the Transfermarkt page and exposes JSON at `/api/transfermarkt/players`. It does not construct or override a MongoDB URI; `mongo.py` resolves the Atlas configuration and selects the database. `.env` remains excluded from the image and Git. The former standalone Atlas Compose file is no longer needed.
+Compose starts the app and a separate Transfermarkt worker, loading `.env` for both with `env_file`. The worker image includes Playwright, Chromium, and BeautifulSoup. It stores a daily top-30 snapshot in MongoDB, matches names to FotMob profiles where possible, and prewarms current-season all-club statistics every 10 minutes; matched players link to their in-app profiles and use FotMob headshots. The app displays the player list on the Transfermarkt page and exposes JSON at `/api/transfermarkt/players`. It does not construct or override a MongoDB URI; `mongo.py` resolves the Atlas configuration and selects the database. `.env` remains excluded from the image and Git. The former standalone Atlas Compose file is no longer needed.
 
 Ensure the Atlas network access list permits the server's outbound IP and that its database user has the required access. Keep using the intended existing Atlas database; changing `MONGO_DB_NAME` or `MONGO_URI` does not move honours data automatically.
 
@@ -64,6 +64,15 @@ python app.py
 ```
 
 The development server binds to `127.0.0.1:5001` and has debugging disabled.
+Run `python transfermark_worker.py` in a separate terminal before or alongside `python app.py`. The worker requires `requirements.transfermark.txt` and a locally installed Playwright Chromium browser. It prewarms the current season and all historical seasons listed by FotMob; allow the worker time to fill the cache before opening those pages. Both processes must use the same MongoDB database; the in-memory fallback cache is not shared across processes.
+
+```bash
+pip install -r requirements.transfermark.txt
+python -m playwright install chromium
+python transfermark_worker.py
+```
+
+In another terminal, run `python app.py`.
 
 The existing `username` and `password` configuration works in both development and production when neither `MONGO_URI` nor `MONGO_HOST` is set. It targets `cluster0.wbx8bpm.mongodb.net`; use `MONGO_URI` for another Atlas cluster. `MONGO_URI` always takes priority. `MONGO_USER` and `MONGO_PASS` belong to the separate host-based MongoDB configuration and are not needed for Atlas.
 

@@ -23,7 +23,9 @@ A Flask app for football statistics powered by FotMob, with MongoDB-backed cachi
 
 4. Open [http://127.0.0.1:5001](http://127.0.0.1:5001).
 
-Docker runs the app and a separate Transfermarkt worker. The worker's image includes Playwright and Chromium; the app image does not. It refreshes the top 30 players daily, matches names to FotMob profiles where possible, and stores the latest successful snapshot in MongoDB. Matched players link to their in-app profiles and use FotMob headshots; unmatched players remain unlinked. Failed refreshes are retried hourly. Open **Transfermarkt Top 30** from Home or use `/api/transfermarkt/players` for JSON. Both containers use the MongoDB settings supplied through `.env`. For production, configure HTTPS, Atlas network access, and restricted admin access before exposing the app.
+Docker runs the app and a separate Transfermarkt worker independently. The worker's image includes Playwright and Chromium; the app image does not. It refreshes the top 30 players daily, matches names to FotMob profiles where possible, and stores the latest successful snapshot in MongoDB. It also prewarms current-season all-club statistics every 10 minutes and historical seasons every 24 hours in the shared MongoDB cache. The app can start and serve other pages while the worker fills that cache. Matched players link to their in-app profiles and use FotMob headshots; unmatched players remain unlinked. Failed Transfermarkt refreshes are retried hourly. Open **Transfermarkt Top 30** from Home or use `/api/transfermarkt/players` for JSON. Both containers use the MongoDB settings supplied through `.env`. For production, configure HTTPS, Atlas network access, and restricted admin access before exposing the app.
+
+When running without Docker, start `python transfermark_worker.py` in one terminal and `python app.py` in another. The worker needs `requirements.transfermark.txt` and the Playwright Chromium browser installed. Both processes must use the same MongoDB database so the app can read the worker's cached seasons.
 
 ## Documentation
 

@@ -169,8 +169,8 @@ class ClubStatsTests(unittest.TestCase):
         self.assertEqual(goals["unavailable_competitions"], [])
         self.assertEqual(data, original)
         goals["players"][0]["Goals"] = -1
-        self.assertEqual(self.stored["all-club:v2:2026/2027"]["players"][0]["Goals"], 31)
-        self.assertEqual(self.ttls["all-club:v2:2026/2027"], 900)
+        self.assertEqual(self.stored["all-club:v3:2026/2027"]["players"][0]["Goals"], 31)
+        self.assertEqual(self.ttls["all-club:v3:2026/2027"], 900)
 
     def test_missing_optional_datasets_do_not_become_partial_minute_or_expected_totals(self):
         stats = {stat: {} for stat in (
@@ -191,6 +191,26 @@ class ClubStatsTests(unittest.TestCase):
             self.assertIsNone(result[1][field])
         self.assertEqual(result[2]["MinutesPlayed"], 90)
         self.assertEqual(result[2]["xG"], 0)
+
+    def test_goal_totals_are_split_by_league_and_cup_category(self):
+        self.assertEqual(club_stats._goal_category(47), "LeagueGoals")
+        self.assertEqual(club_stats._goal_category(42), "EuropeanCupGoals")
+        self.assertEqual(club_stats._goal_category(247), "DomesticCupGoals")
+
+        stats = {stat: {} for stat in (
+            "goals", "goal_assist", "mins_played", "rating", "expected_goals", "expected_assists"
+        )}
+        stats["goals"][(1, 10)] = player(1, 10, 4)
+        snapshots = [
+            {"stats": stats, "teams": {10}, "goal_category": category}
+            for category in ("LeagueGoals", "EuropeanCupGoals", "DomesticCupGoals")
+        ]
+        result = club_stats._aggregate(snapshots, {10: {}})[0]
+        self.assertEqual(result["Goals"], 12)
+        self.assertEqual(
+            (result["LeagueGoals"], result["EuropeanCupGoals"], result["DomesticCupGoals"]),
+            (4, 4, 4),
+        )
 
     def test_supercup_without_match_feed_remains_explicitly_unavailable(self):
         with patch.object(
@@ -299,17 +319,63 @@ class ClubStatsTests(unittest.TestCase):
             with self.subTest(error=error), self.assertRaises(fotmob.requests.RequestException):
                 club_stats._match_stats(data, match, 247, {10})
 
-    def test_transient_competition_failure_is_visible_and_not_cached(self):
+    def test_partial_competition_totals_are_cached_for_quick_reloads(self):
         with patch.object(
             fotmob, "get_standings", return_value=([{"id": 10}], [])
         ), patch.object(
             fotmob, "get_league_page", return_value={"allAvailableSeasons": ["2026/2027"]}
         ), patch.object(
-            club_stats, "_load_competition", return_value=([], ["upstream unavailable"], False)
-        ):
+            club_stats, "_load_competition",
+            return_value=([], ["upstream unavailable"], False),
+        ) as fetch_competition:
             result = club_stats.get_top_club_stats("ga", "2026/2027")
+            fetch_count = fetch_competition.call_count
+            cached_result = club_stats.get_top_club_stats("ga", "2026/2027")
         self.assertIn("upstream unavailable", result["unavailable_competitions"])
-        self.assertNotIn("all-club:v2:2026/2027", self.stored)
+        self.assertIn("upstream unavailable", cached_result["unavailable_competitions"])
+        self.assertEqual(fetch_competition.call_count, fetch_count)
+        self.assertIn("all-club:v3:2026/2027", self.stored)
+        self.assertEqual(self.ttls["all-club:v3:2026/2027"], 900)
+
+    def test_warm_current_season_uses_the_current_premier_league_season(self):
+        expected = {"players": [], "included_competitions": [], "unavailable_competitions": []}
+        with patch.object(
+            fotmob, "get_available_seasons", return_value=["2026/2027"]
+        ) as seasons, patch.object(
+            club_stats, "_season_totals", return_value=expected
+        ) as totals:
+            self.assertEqual(club_stats.warm_current_season(), expected)
+        seasons.assert_called_once_with("epl")
+        totals.assert_called_once_with("2026/2027")
+
+    def test_historical_warmup_caches_each_valid_available_season(self):
+        with patch.object(
+            fotmob,
+            "get_available_seasons",
+            return_value=["2026/2027", "2025/2026", "invalid", "2023/2024"],
+        ), patch.object(club_stats, "_season_totals") as totals:
+            warmed, failed = club_stats.warm_historical_seasons()
+
+        self.assertEqual(warmed, ["2025/2026", "2023/2024"])
+        self.assertEqual(failed, [])
+        self.assertEqual(
+            totals.call_args_list,
+            [unittest.mock.call("2025/2026"), unittest.mock.call("2023/2024")],
+        )
+
+    def test_current_season_cache_health_check_requires_warmed_totals(self):
+        with patch.object(
+            fotmob, "get_available_seasons", return_value=["2026/2027"]
+        ), patch.object(
+            club_stats, "get_cached", return_value={"players": []}
+        ) as cached:
+            self.assertTrue(club_stats.is_current_season_cached())
+        cached.assert_called_once_with("all-club:v3:2026/2027")
+
+        with patch.object(
+            fotmob, "get_available_seasons", return_value=["2026/2027"]
+        ), patch.object(club_stats, "get_cached", return_value=None):
+            self.assertFalse(club_stats.is_current_season_cached())
 
     def test_failed_required_and_optional_feeds_have_explicit_coverage(self):
         for failed in ("goals", "rating"):

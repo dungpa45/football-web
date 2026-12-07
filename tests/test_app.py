@@ -31,6 +31,17 @@ class AppBehaviorTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"status": "ok"})
 
+    def test_local_server_does_not_start_the_separate_worker(self):
+        events = []
+        with patch.object(
+            app_module, "ensure_indexes", side_effect=lambda: events.append("indexes")
+        ), patch.object(
+            app_module.app, "run", side_effect=lambda **kwargs: events.append("run")
+        ):
+            app_module._run_local_server()
+
+        self.assertEqual(events, ["indexes", "run"])
+
     def test_transfermarkt_endpoint_returns_latest_worker_snapshot(self):
         snapshot = {
             "players": [{"rank": 1, "player": "Player", "club": "Club"}],
@@ -111,13 +122,20 @@ class AppBehaviorTests(unittest.TestCase):
         stats = [
             {
                 "title": "Clean sheets",
-                "category": None,
+                "category": "Defending",
                 "preview_rows": [
                     {"team_id": 10, "team_name": "Arsenal", "value": 7},
                     {"team_id": 20, "team_name": "Brighton", "value": 6},
                     {"team_id": 30, "team_name": "Liverpool", "value": 5},
                 ],
                 "has_more": True,
+                "key": "clean_sheet_team",
+            },
+            {
+                "title": "Yellow cards",
+                "category": "Discipline",
+                "preview_rows": [],
+                "has_more": False,
             },
         ]
         with patch.object(app_module, "get_team_stats", return_value=stats) as get_stats:
@@ -127,7 +145,11 @@ class AppBehaviorTests(unittest.TestCase):
         get_stats.assert_called_once_with("epl", "2025/2026")
         page = BeautifulSoup(response.data, "html.parser")
         cards = page.select(".team-stat-card")
-        self.assertEqual(len(cards), 1)
+        self.assertEqual(len(cards), 2)
+        self.assertEqual(
+            [heading.get_text(strip=True) for heading in page.select(".team-stat-group-title")],
+            ["Defending", "Discipline"],
+        )
         self.assertIn("Arsenal", cards[0].get_text())
         self.assertNotIn("Top Stat", page.get_text())
         self.assertIn('href="/team/10"', str(cards[0]))
@@ -137,6 +159,25 @@ class AppBehaviorTests(unittest.TestCase):
         self.assertEqual(expand["aria-expanded"], "false")
         self.assertIsNotNone(cards[0].select_one(".team-stat-extra[hidden]"))
         self.assertEqual(len(page.select(".team-stats-filters select")), 2)
+        chart = page.select_one("#team-stat-scatter")
+        self.assertIsNotNone(chart)
+        self.assertEqual(chart.get("role"), "img")
+        chart_details = page.select_one("#team-stat-chart-details")
+        self.assertIsNotNone(chart_details)
+        self.assertFalse(chart_details.has_attr("open"))
+        possession_details = page.select_one("#team-possession-chart-details")
+        self.assertIsNotNone(possession_details)
+        self.assertFalse(possession_details.has_attr("open"))
+        self.assertFalse(any(
+            "echarts" in script.get("src", "")
+            for script in page.select("script[src]")
+        ))
+        self.assertIn("https://cdn.jsdelivr.net/npm/echarts@5.6.0", str(page))
+        self.assertIn("/api/team-stats/big_chance_team", str(page))
+        self.assertIn("/api/team-stats/accurate_pass_team", str(page))
+        self.assertIn("/api/team-stats/possession_percentage_team", str(page))
+        self.assertIn("/api/team-stats/poss_won_att_3rd_team", str(page))
+        self.assertIn("image://https://images.fotmob.com/image_resources/logo/teamlogo/", str(page))
 
     def test_team_stat_data_endpoint_returns_expanded_rows(self):
         result = {
@@ -211,13 +252,14 @@ class AppBehaviorTests(unittest.TestCase):
                 )
                 self.assertNotIn("— = data unavailable", page.get_text())
 
-    def test_all_club_scope_preserves_navigation_and_exposes_partial_coverage(self):
+    def test_all_club_scope_preserves_navigation_without_competition_lists(self):
         totals = {
             "players": [{
                 "ParticiantId": 10, "ParticipantName": "Player", "TeamId": 20,
                 "TeamName": "Team", "league_id": 47, "league_name": "Premier League",
                 "StatValue": 3, "SubStatValue": 0, "MinutesPlayed": None,
                 "MatchesPlayed": None, "Goals": 2, "Assists": 1,
+                "LeagueGoals": 2, "EuropeanCupGoals": 0, "DomesticCupGoals": 0,
                 "xG": None, "xA": None, "Rating": 8.25,
             }],
             "included_competitions": ["Premier League", "FA Cup"],
@@ -249,9 +291,19 @@ class AppBehaviorTests(unittest.TestCase):
                         self.assertEqual(query["scope"], ["all"])
                     self.assertEqual(query["season"], ["2025/2026"])
                 self.assertEqual(page.select_one('input[name="scope"]')["value"], "all")
-                self.assertIn("Partial totals", page.select_one('[role="status"]').get_text())
-                self.assertIn("UEFA Super Cup", page.select_one('[role="status"]').get_text())
-                self.assertIn("FA Cup", page.select_one(".competition-coverage details").get_text())
+                self.assertNotIn("Partial totals", page.get_text())
+                self.assertNotIn("Included competitions", page.get_text())
+                league_cell = page.select_one(".table-card tbody tr td:nth-of-type(4)")
+                self.assertEqual(len(league_cell.select("img")), 1)
+                self.assertNotIn("Premier League", league_cell.get_text())
+                if route == "topscorers":
+                    headers = [th.get_text(strip=True) for th in page.select(".table-card thead th")]
+                    self.assertIn("European Cups", headers)
+                    self.assertIn("Domestic Cups", headers)
+                    self.assertEqual(
+                        [td.get_text(strip=True) for td in page.select(".table-card tbody tr td")[6:9]],
+                        ["2", "0", "0"],
+                    )
                 self.assertNotIn("None", page.select_one(".table-card tbody").get_text())
 
     def test_invalid_all_club_scope_is_rejected_before_fetching(self):

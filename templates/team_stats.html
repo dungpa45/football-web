@@ -23,41 +23,81 @@
         </form>
     </div>
 
-    {% if team_stats %}
-    <div class="team-stats-grid">
-        {% for stat in team_stats %}
-        <section class="glass team-stat-card">
-            <h2>{{ stat.title }}</h2>
-            {% if stat.category %}
-            <div class="team-stat-category">{{ stat.category }}</div>
-            {% endif %}
-            {% if stat.preview_rows %}
-            <ol>
-                {% for team in stat.preview_rows %}
-                <li>
-                    <span class="team-stat-rank">{{ loop.index }}</span>
-                    <a href="{{ url_for('fm_team', team_id=team.team_id) }}" class="team-cell">
-                        <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team.team_id }}.png"
-                             alt="" loading="lazy">
-                        <span>{{ team.team_name }}</span>
-                    </a>
-                    <strong>{{ team.value }}</strong>
-                </li>
+    <details id="team-stat-chart-details" class="glass team-stat-chart-card"
+             data-x-url="{{ url_for('fm_team_stat_data', stat_key='big_chance_team', league=current_league, season=current_season) }}"
+             data-y-url="{{ url_for('fm_team_stat_data', stat_key='accurate_pass_team', league=current_league, season=current_season) }}"
+             data-x-label="Big chances" data-y-label="Accurate passes">
+        <summary>Big chances vs. accurate passes</summary>
+        <div class="team-stat-chart-content">
+            <p class="team-stat-chart-description">
+                Each point represents a team in {{ league_name }} during {{ current_season }}.
+                Hover a point to see its values.
+            </p>
+            <p id="team-stat-chart-status" class="team-stat-message team-stat-chart-status"
+               role="status" aria-live="polite">
+                Open the chart to load its data.
+            </p>
+            <div id="team-stat-scatter" class="team-stat-scatter"
+                 role="img" aria-label="Scatter chart comparing team big chances and accurate passes"></div>
+        </div>
+    </details>
+    <details id="team-possession-chart-details" class="glass team-stat-chart-card"
+             data-x-url="{{ url_for('fm_team_stat_data', stat_key='possession_percentage_team', league=current_league, season=current_season) }}"
+             data-y-url="{{ url_for('fm_team_stat_data', stat_key='poss_won_att_3rd_team', league=current_league, season=current_season) }}"
+             data-x-label="Possession (%)" data-y-label="Possession won in attacking third">
+        <summary>Possession vs. possession won in attacking third</summary>
+        <div class="team-stat-chart-content">
+            <p class="team-stat-chart-description">
+                Each point represents a team in {{ league_name }} during {{ current_season }}.
+                Hover a point to see its values.
+            </p>
+            <p class="team-stat-message team-stat-chart-status" role="status" aria-live="polite">
+                Open the chart to load its data.
+            </p>
+            <div class="team-stat-scatter"
+                 role="img" aria-label="Scatter chart comparing team possession and attacking-third possession wins"></div>
+        </div>
+    </details>
+
+    {% if team_stat_groups %}
+    <div class="team-stat-groups">
+        {% for group in team_stat_groups %}
+        <section class="team-stat-group">
+            <h2 class="team-stat-group-title">{{ group.category }}</h2>
+            <div class="team-stats-grid">
+                {% for stat in group.stats %}
+                <section class="glass team-stat-card">
+                    <h3>{{ stat.title }}</h3>
+                    {% if stat.preview_rows %}
+                    <ol>
+                        {% for team in stat.preview_rows %}
+                        <li>
+                            <span class="team-stat-rank">{{ loop.index }}</span>
+                            <a href="{{ url_for('fm_team', team_id=team.team_id) }}" class="team-cell">
+                                <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team.team_id }}.png"
+                                     alt="" loading="lazy">
+                                <span>{{ team.team_name }}</span>
+                            </a>
+                            <strong>{{ team.value }}</strong>
+                        </li>
+                        {% endfor %}
+                    </ol>
+                    {% else %}
+                    <p class="team-stat-message">No preview data for this season.</p>
+                    {% endif %}
+                    {% if stat.has_more %}
+                    <ol class="team-stat-extra" hidden></ol>
+                    <p class="team-stat-message" role="status" hidden></p>
+                    <button type="button" class="team-stat-expand"
+                            data-url="{{ url_for('fm_team_stat_data', stat_key=stat.key, league=current_league, season=current_season) }}"
+                            aria-expanded="false">
+                        <i class="fas fa-chevron-down" aria-hidden="true"></i>
+                        <span class="team-stat-expand-label">Expand</span>
+                    </button>
+                    {% endif %}
+                </section>
                 {% endfor %}
-            </ol>
-            {% else %}
-            <p class="team-stat-message">No preview data for this season.</p>
-            {% endif %}
-            {% if stat.has_more %}
-            <ol class="team-stat-extra" hidden></ol>
-            <p class="team-stat-message" role="status" hidden></p>
-            <button type="button" class="team-stat-expand"
-                    data-url="{{ url_for('fm_team_stat_data', stat_key=stat.key, league=current_league, season=current_season) }}"
-                    aria-expanded="false">
-                <i class="fas fa-chevron-down" aria-hidden="true"></i>
-                <span class="team-stat-expand-label">Expand</span>
-            </button>
-            {% endif %}
+            </div>
         </section>
         {% endfor %}
     </div>
@@ -68,6 +108,147 @@
     {% endif %}
 </div>
 <script>
+(() => {
+    let chartScript;
+
+    function loadECharts() {
+        if (typeof echarts !== 'undefined') {
+            return Promise.resolve();
+        }
+        if (!chartScript) {
+            chartScript = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js';
+                script.onload = resolve;
+                script.onerror = () => {
+                    chartScript = null;
+                    reject(new Error('The chart library could not be loaded.'));
+                };
+                document.head.append(script);
+            });
+        }
+        return chartScript;
+    }
+
+    async function fetchRows(url) {
+        const response = await fetch(url);
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.error || 'Could not load team statistics.');
+        }
+        const result = await response.json();
+        if (!Array.isArray(result.rows)) {
+            throw new Error('FotMob returned invalid team statistics.');
+        }
+        return result.rows;
+    }
+
+    function initializeScatter(details) {
+        const chartElement = details.querySelector('.team-stat-scatter');
+        const status = details.querySelector('.team-stat-chart-status');
+        const xLabel = details.dataset.xLabel;
+        const yLabel = details.dataset.yLabel;
+        let chart;
+        let resizeObserver;
+        let chartLoaded = false;
+        let loading = false;
+
+        async function renderScatter() {
+            loading = true;
+            status.hidden = false;
+            status.textContent = 'Loading chart data…';
+            try {
+                await loadECharts();
+                const [xRows, yRows] = await Promise.all([
+                    fetchRows(details.dataset.xUrl),
+                    fetchRows(details.dataset.yUrl)
+                ]);
+                const yByTeam = new Map(yRows.map(team => [String(team.team_id), team]));
+                const data = xRows.flatMap(team => {
+                    const yTeam = yByTeam.get(String(team.team_id));
+                    const xValue = Number(team.value);
+                    const yValue = Number(yTeam?.value);
+                    if (!yTeam || !Number.isFinite(xValue) || !Number.isFinite(yValue)) {
+                        return [];
+                    }
+                    return [[xValue, yValue, team.team_name, team.team_id]];
+                });
+
+                if (!data.length) {
+                    status.textContent = 'No comparable team data is available for this season.';
+                    return;
+                }
+
+                chart = chart || echarts.init(chartElement);
+                chart.setOption({
+                    animationDuration: 400,
+                    grid: { top: 24, right: 24, bottom: 58, left: 76, containLabel: true },
+                    tooltip: {
+                        trigger: 'item',
+                        formatter: params => {
+                            const [xValue, yValue, name] = params.value;
+                            return `${echarts.format.encodeHTML(String(name))}` +
+                                `<br/>${echarts.format.encodeHTML(xLabel)}: ${xValue.toLocaleString()}` +
+                                `<br/>${echarts.format.encodeHTML(yLabel)}: ${yValue.toLocaleString()}`;
+                        }
+                    },
+                    xAxis: {
+                        type: 'value',
+                        name: xLabel,
+                        nameLocation: 'middle',
+                        nameGap: 34,
+                        nameTextStyle: { color: '#b8b7cc' },
+                        axisLabel: { color: '#b8b7cc' },
+                        axisLine: { lineStyle: { color: 'rgba(255,255,255,0.2)' } },
+                        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } }
+                    },
+                    yAxis: {
+                        type: 'value',
+                        name: yLabel,
+                        nameLocation: 'middle',
+                        nameGap: 58,
+                        nameTextStyle: { color: '#b8b7cc' },
+                        axisLabel: { color: '#b8b7cc' },
+                        axisLine: { lineStyle: { color: 'rgba(255,255,255,0.2)' } },
+                        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } }
+                    },
+                    series: [{
+                        type: 'scatter',
+                        data,
+                        symbol: value =>
+                            `image://https://images.fotmob.com/image_resources/logo/teamlogo/${value[3]}.png`,
+                        symbolSize: 26,
+                        emphasis: { scale: 1.5 }
+                    }]
+                });
+                status.hidden = true;
+                chartLoaded = true;
+                if (!resizeObserver) {
+                    resizeObserver = new ResizeObserver(() => chart.resize());
+                    resizeObserver.observe(chartElement);
+                }
+            } catch (error) {
+                status.textContent = error.message || 'Could not load team statistics.';
+            } finally {
+                loading = false;
+            }
+        }
+
+        details.addEventListener('toggle', () => {
+            if (!details.open) {
+                return;
+            }
+            if (chartLoaded) {
+                chart.resize();
+            } else if (!loading) {
+                renderScatter();
+            }
+        });
+    }
+
+    document.querySelectorAll('.team-stat-chart-card').forEach(initializeScatter);
+})();
+
 document.querySelectorAll('.team-stat-expand').forEach(button => {
     button.addEventListener('click', async () => {
         const card = button.closest('.team-stat-card');

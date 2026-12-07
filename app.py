@@ -208,7 +208,38 @@ def fm_standings():
 def fm_team_stats():
     ctx = _ctx()
     stats = get_team_stats(ctx["current_league"], ctx["current_season"])
-    return render_template("team_stats.html", team_stats=stats, **ctx)
+    categories = {}
+    aliases = {
+        "attack": "Attacking",
+        "attacking": "Attacking",
+        "defence": "Defending",
+        "defense": "Defending",
+        "defending": "Defending",
+        "discipline": "Discipline",
+        "pass": "Passing",
+        "passing": "Passing",
+        "goalkeeping": "Goalkeeping",
+        "possession": "Possession",
+    }
+    for stat in stats:
+        raw_category = stat.get("category")
+        category = raw_category.strip() if isinstance(raw_category, str) else ""
+        category = aliases.get(category.casefold(), category or "")
+        categories.setdefault(category, []).append(stat)
+
+    category_order = (
+        "", "Attacking", "Passing", "Defending",
+        "Discipline", "Goalkeeping", "Possession",
+    )
+    ordered_categories = [
+        category for category in category_order if category in categories
+    ]
+    ordered_categories.extend(sorted(set(categories) - set(category_order)))
+    groups = [
+        {"category": category, "stats": categories[category]}
+        for category in ordered_categories
+    ]
+    return render_template("team_stats.html", team_stat_groups=groups, **ctx)
 
 
 @app.route("/api/team-stats/<stat_key>")
@@ -275,14 +306,9 @@ def _render_all_top(stat_type, title):
         abort(400, description="Invalid competition scope")
     ctx = _ctx()
     season = ctx["current_season"]
-    coverage = {}
     if scope == "all":
         totals = get_top_club_stats(stat_type, season)
         players = totals["players"]
-        coverage = {
-            "included_competitions": totals["included_competitions"],
-            "unavailable_competitions": totals["unavailable_competitions"],
-        }
     elif stat_type == "ga":
         players = get_top_ga_all_leagues(season=season, limit_per_league=10)
     elif stat_type == "rating":
@@ -296,7 +322,7 @@ def _render_all_top(stat_type, title):
         "top_all.html", players=players[:30], stat_type=stat_type, page_title=title,
         page_subtitle="Top 5 League Clubs · All club competitions" if scope == "all"
                       else "All Top 5 Leagues",
-        competition_scope=scope, **coverage, **ctx,
+        competition_scope=scope, **ctx,
     )
 
 
@@ -952,6 +978,10 @@ def fm_admin_add_category(fotmob_id):
     return redirect(url_for('fm_admin_detail', fotmob_id=fotmob_id))
 
 
-if __name__ == "__main__":
+def _run_local_server():
     ensure_indexes()
     app.run(debug=False, host="127.0.0.1", port=5001)
+
+
+if __name__ == "__main__":
+    _run_local_server()

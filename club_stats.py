@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
@@ -13,6 +14,9 @@ from cache import get_cached, set_cached, TTL_CURRENT_SEASON
 
 logger = logging.getLogger(__name__)
 _build_lock = threading.Lock()
+REFRESH_INTERVAL_SECONDS = 10 * 60
+RETRY_INTERVAL_SECONDS = 60
+HISTORICAL_REFRESH_INTERVAL_SECONDS = 24 * 60 * 60
 
 # Supercups are sometimes labelled with the qualifying season, not the match season.
 CUPS = (
@@ -38,6 +42,18 @@ CUPS = (
     (78, "FIFA Club World Cup", "calendar"),
     (10703, "FIFA Intercontinental Cup", "calendar"),
 )
+
+DOMESTIC_CUP_IDS = frozenset({
+    132, 133, 247, 138, 139, 141, 222, 209, 8924, 134, 150, 207,
+})
+
+
+def _goal_category(competition_id):
+    if any(league["id"] == competition_id for league in fotmob.LEAGUES.values()):
+        return "LeagueGoals"
+    if competition_id in DOMESTIC_CUP_IDS:
+        return "DomesticCupGoals"
+    return "EuropeanCupGoals"
 
 
 def _competition_page(competition_id, season=None):
@@ -242,9 +258,11 @@ def _load_competition(competition, season, team_ids, ttl):
                             continue
                         seen_matches.add(match["id"])
                         try:
-                            snapshots.append(_match_snapshot(
+                            snapshot = _match_snapshot(
                                 match, competition_id, name, team_ids, ttl
-                            ))
+                            )
+                            snapshot["goal_category"] = _goal_category(competition_id)
+                            snapshots.append(snapshot)
                         except (requests.RequestException, json.JSONDecodeError) as exc:
                             message = f"{name}: match {match['id']} player statistics unavailable"
                             logger.warning("%s (%s): %s", message, season, exc)
@@ -273,7 +291,10 @@ def _load_competition(competition, season, team_ids, ttl):
                     warnings.append(message)
                     complete = False
             if stats["goals"] is not None and stats["goal_assist"] is not None:
-                snapshots.append({"name": name, "stats": stats, "teams": participating})
+                snapshots.append({
+                    "name": name, "stats": stats, "teams": participating,
+                    "goal_category": _goal_category(competition_id),
+                })
     except (requests.RequestException, json.JSONDecodeError) as exc:
         message = f"{name}: competition data temporarily unavailable"
         logger.warning("%s (%s): %s", message, season, exc)
@@ -283,6 +304,7 @@ def _load_competition(competition, season, team_ids, ttl):
 
 
 def _aggregate(snapshots, teams):
+    goal_categories = ("LeagueGoals", "EuropeanCupGoals", "DomesticCupGoals")
     players = {}
     incomplete_appearances = set()
     missing_expected = {"xG": set(), "xA": set()}
@@ -304,6 +326,7 @@ def _aggregate(snapshots, teams):
             if pid not in players:
                 players[pid] = {
                     **source, **teams[team_id], "Goals": 0, "Assists": 0, "SubStatValue": 0,
+                    **{category: 0 for category in goal_categories},
                     "MinutesPlayed": 0, "MatchesPlayed": 0, "xG": 0, "xA": 0,
                     "_rating_sum": 0, "_rated_matches": 0, "_teams": set(),
                 }
@@ -317,6 +340,9 @@ def _aggregate(snapshots, teams):
                     player[field] += rows[stat]["StatValue"] if rows[stat] else 0
             if rows["goals"]:
                 player["SubStatValue"] += rows["goals"].get("SubStatValue") or 0
+                category = snapshot.get("goal_category")
+                if category in goal_categories:
+                    player[category] += rows["goals"]["StatValue"] or 0
             if rows["mins_played"]:
                 player["MinutesPlayed"] += rows["mins_played"]["MinutesPlayed"]
                 player["MatchesPlayed"] += rows["mins_played"]["MatchesPlayed"]
@@ -349,7 +375,7 @@ def _aggregate(snapshots, teams):
 
 
 def _season_totals(season):
-    cache_key = f"all-club:v2:{season}"
+    cache_key = f"all-club:v3:{season}"
     result = get_cached(cache_key)
     if result is None:
         teams = {}
@@ -380,13 +406,116 @@ def _season_totals(season):
                 warning for _, warnings, _ in results for warning in warnings
             )),
         }
-        if all(complete for _, _, complete in results):
-            set_cached(cache_key, result, ttl)
+        set_cached(cache_key, result, ttl)
     return result
 
 
+def warm_current_season():
+    seasons = fotmob.get_available_seasons("epl")
+    if not seasons:
+        raise requests.RequestException("FotMob returned no Premier League seasons")
+    return _season_totals(seasons[0])
+
+
+def _available_season_labels():
+    seasons = fotmob.get_available_seasons("epl")
+    valid = []
+    for season in seasons:
+        if not isinstance(season, str):
+            continue
+        parts = season.split("/")
+        if (len(parts) == 2 and all(part.isascii() and part.isdigit() and len(part) == 4
+                                    for part in parts)
+                and int(parts[1]) == int(parts[0]) + 1):
+            valid.append(season)
+    if not valid:
+        raise requests.RequestException("FotMob returned no valid Premier League seasons")
+    return valid
+
+
+def warm_historical_seasons():
+    seasons = _available_season_labels()
+    warmed, failed = [], []
+    for season in seasons[1:]:
+        try:
+            _season_totals(season)
+        except (requests.RequestException, json.JSONDecodeError) as exc:
+            logger.warning("Could not prewarm all-club season %s: %s", season, exc)
+            failed.append(season)
+        else:
+            warmed.append(season)
+            logger.info("Warmed historical club statistics for %s", season)
+    return warmed, failed
+
+
+def is_current_season_cached():
+    seasons = fotmob.get_available_seasons("epl")
+    return bool(seasons and get_cached(f"all-club:v3:{seasons[0]}") is not None)
+
+
+def _refresh_current_season_forever():
+    while True:
+        started = time.monotonic()
+        try:
+            result = warm_current_season()
+        except (requests.RequestException, json.JSONDecodeError, RuntimeError):
+            logger.exception(
+                "Club statistics refresh failed; retrying in %d seconds",
+                RETRY_INTERVAL_SECONDS,
+            )
+            time.sleep(RETRY_INTERVAL_SECONDS)
+            continue
+
+        logger.info(
+            "Warmed club statistics for %d players (%d competitions unavailable)",
+            len(result["players"]),
+            len(result["unavailable_competitions"]),
+        )
+        elapsed = time.monotonic() - started
+        time.sleep(max(REFRESH_INTERVAL_SECONDS - elapsed, 0))
+
+
+def start_current_season_refresh():
+    threading.Thread(
+        target=_refresh_current_season_forever,
+        name="club-stats-cache-refresh",
+        daemon=True,
+    ).start()
+
+
+def _refresh_historical_seasons_forever():
+    while True:
+        started = time.monotonic()
+        try:
+            warmed, failed = warm_historical_seasons()
+        except (requests.RequestException, json.JSONDecodeError, RuntimeError):
+            logger.exception(
+                "Historical club statistics refresh failed; retrying in %d seconds",
+                RETRY_INTERVAL_SECONDS,
+            )
+            time.sleep(RETRY_INTERVAL_SECONDS)
+            continue
+
+        logger.info(
+            "Warmed %d historical club-stat seasons; %d failed",
+            len(warmed),
+            len(failed),
+        )
+        elapsed = time.monotonic() - started
+        interval = RETRY_INTERVAL_SECONDS if failed else HISTORICAL_REFRESH_INTERVAL_SECONDS
+        time.sleep(max(interval - elapsed, 0))
+
+
+def start_historical_season_refresh():
+    threading.Thread(
+        target=_refresh_historical_seasons_forever,
+        name="historical-club-stats-cache-refresh",
+        daemon=True,
+    ).start()
+
+
 def get_top_club_stats(stat_type, season, limit=30):
-    result = get_cached(f"all-club:v2:{season}")
+    result = get_cached(f"all-club:v3:{season}")
     if result is None:
         with _build_lock:
             result = _season_totals(season)

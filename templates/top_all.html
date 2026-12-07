@@ -42,16 +42,6 @@
     <div class="glass competition-coverage">
         <p>Official club matches for teams in the selected season's Top 5 leagues only. National teams and friendlies excluded.</p>
         <p>Rating is a weighted average of available competition ratings by rated appearances. Missing minutes or expected-stat coverage is shown as —.</p>
-        {% if unavailable_competitions %}
-        <div class="competition-warning" role="status">
-            <strong>Partial totals: some competition data is unavailable.</strong>
-            <ul>{% for warning in unavailable_competitions %}<li>{{ warning }}</li>{% endfor %}</ul>
-        </div>
-        {% endif %}
-        <details>
-            <summary>Included competitions ({{ included_competitions|length }})</summary>
-            <p>{{ included_competitions|join(', ') if included_competitions else 'No competition statistics available.' }}</p>
-        </details>
     </div>
     {% endif %}
 
@@ -69,6 +59,11 @@
                     <th>Assists</th>
                     {% elif stat_type == 'goals' %}
                     <th>Goals</th>
+                    {% if competition_scope == 'all' %}
+                    <th>League</th>
+                    <th>European Cups</th>
+                    <th>Domestic Cups</th>
+                    {% endif %}
                     <th>Mins/G</th>
                     {% elif stat_type == 'assists' %}
                     <th>Assists</th>
@@ -101,8 +96,7 @@
                     </td>
                     <td>
                         <span class="team-cell" style="gap:6px;">
-                            <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ p.league_id }}.png" alt="" style="width:18px; height:18px;">
-                            <span style="font-size:0.82em; color:var(--text-secondary);">{{ p.league_name }}</span>
+                            <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ p.league_id }}.png" alt="{{ p.league_name }}" title="{{ p.league_name }}" style="width:18px; height:18px;">
                         </span>
                     </td>
                     <td>{% if p.Rating is defined and p.Rating is not none %}<span class="career-rating{% if p.Rating > 8 %} rating-high{% elif p.Rating > 7 %} rating-good{% endif %}">{{ "%.2f"|format(p.Rating) }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
@@ -111,6 +105,11 @@
                     <td>{{ p.get('Assists') if p.get('Assists') is not none else '—' }}</td>
                     {% elif stat_type == 'goals' %}
                     <td class="stat-bold">{{ p.StatValue|int }}{% if p.SubStatValue|int > 0 %} <span style="color:var(--text-muted);font-size: 14px;">({{ p.SubStatValue|int }})</span>{% endif %}</td>
+                    {% if competition_scope == 'all' %}
+                    <td>{{ p.LeagueGoals|int }}</td>
+                    <td>{{ p.EuropeanCupGoals|int }}</td>
+                    <td>{{ p.DomesticCupGoals|int }}</td>
+                    {% endif %}
                     <td style="color:var(--text-secondary);">{% if p.MinutesPlayed is not none and p.StatValue %}{{ (p.MinutesPlayed / p.StatValue)|round(0)|int }}'{% else %}—{% endif %}</td>
                     {% elif stat_type == 'assists' %}
                     <td class="stat-bold">{{ p.StatValue|int }}</td>
