@@ -10,17 +10,24 @@ import re
 import secrets
 from datetime import datetime, timezone
 from functools import wraps
-from flask import Flask, abort, jsonify, render_template, request, redirect, session, url_for, Response
+from flask import (
+    Flask, abort, jsonify, render_template, request, redirect, session, url_for,
+    Response, send_from_directory,
+)
 from pymongo.errors import PyMongoError
 from requests.exceptions import RequestException
 from mongo import my_db
 from club_stats import get_top_club_stats
 from fotmob import (
-    LEAGUES, get_standings, get_top_scorers, get_top_assists, get_top_goals_assists,
+    LEAGUES, PLAYER_POSITIONS, get_standings, get_top_scorers, get_top_assists,
+    get_top_goals_assists,
     get_available_seasons, get_player_info,
     get_team_info, get_team_squad, get_team_coach, get_team_venue,
     get_team_coach_history,
-    get_team_stats, get_team_stat,
+    get_team_stats, get_team_stat, get_player_scatter_stats,
+    get_player_shooting_scatter_stats,
+    get_player_long_balls_scatter_stats,
+    get_player_clearances_scatter_stats,
     get_top_all_leagues, get_top_ga_all_leagues, get_top_rating_all_leagues,
 )
 from honours_db import (
@@ -28,6 +35,10 @@ from honours_db import (
     set_verified, seed_from_wikipedia, get_honours_summary, schedule_individual_refresh,
     player_honours as honours_coll, CATEGORY_MAP,
     is_individual_refresh_active, wait_for_individual_refresh,
+)
+from media_cache import (
+    IMAGE_CACHE_SECONDS, MEDIA_CACHE_DIR, cache_media, media_cache_path,
+    media_source_url, media_url,
 )
 from wiki_honours import is_disqualified_individual_award, sort_individual_awards, normalize_trophy_name
 
@@ -63,6 +74,11 @@ def _csrf_token():
 @app.context_processor
 def inject_csrf_token():
     return {"csrf_token": _csrf_token}
+
+
+@app.context_processor
+def inject_media_url():
+    return {"media_url": media_url}
 
 
 @app.before_request
@@ -136,6 +152,30 @@ def _ctx(league_key=None, season=None):
 @app.route("/healthz")
 def healthz():
     return jsonify(status="ok")
+
+
+@app.route("/media/<media_type>/<media_id>.png")
+def fm_media(media_type, media_id):
+    try:
+        source_url = media_source_url(media_type, media_id)
+    except ValueError:
+        abort(404)
+
+    target = media_cache_path(media_type, media_id)
+    try:
+        cache_media(media_type, media_id)
+    except (OSError, RequestException, ValueError) as exc:
+        logger.warning("Could not cache %s media %s: %s", media_type, media_id, exc)
+        if not target.is_file():
+            return redirect(source_url)
+
+    return send_from_directory(
+        target.parent,
+        target.name,
+        mimetype="image/png",
+        max_age=IMAGE_CACHE_SECONDS,
+        conditional=True,
+    )
 
 
 @app.route("/api/transfermarkt/players")
@@ -257,6 +297,62 @@ def fm_team_stat_data(stat_key):
         }
         for row in result["rows"]
     ])
+
+
+@app.route("/player-stats")
+def fm_player_stats():
+    ctx = _ctx()
+    min_minutes = request.args.get("min_minutes", "0")
+    if not min_minutes.isascii() or not min_minutes.isdigit():
+        abort(400, description="Minimum minutes must be a non-negative integer")
+    return render_template(
+        "player_stats.html",
+        min_minutes=int(min_minutes),
+        player_positions=PLAYER_POSITIONS,
+        **ctx,
+    )
+
+
+@app.route("/api/player-stats/scatter")
+def fm_player_stat_scatter_data():
+    ctx = _ctx()
+    rows = get_player_scatter_stats(ctx["current_league"], ctx["current_season"])
+    if rows is None:
+        abort(404)
+    return jsonify(rows=rows)
+
+
+@app.route("/api/player-stats/shooting-scatter")
+def fm_player_shooting_scatter_data():
+    ctx = _ctx()
+    rows = get_player_shooting_scatter_stats(
+        ctx["current_league"], ctx["current_season"]
+    )
+    if rows is None:
+        abort(404)
+    return jsonify(rows=rows)
+
+
+@app.route("/api/player-stats/long-balls-scatter")
+def fm_player_long_balls_scatter_data():
+    ctx = _ctx()
+    rows = get_player_long_balls_scatter_stats(
+        ctx["current_league"], ctx["current_season"]
+    )
+    if rows is None:
+        abort(404)
+    return jsonify(rows=rows)
+
+
+@app.route("/api/player-stats/clearances-scatter")
+def fm_player_clearances_scatter_data():
+    ctx = _ctx()
+    rows = get_player_clearances_scatter_stats(
+        ctx["current_league"], ctx["current_season"]
+    )
+    if rows is None:
+        abort(404)
+    return jsonify(rows=rows)
 
 
 @app.route("/topscorers")
@@ -980,7 +1076,7 @@ def fm_admin_add_category(fotmob_id):
 
 def _run_local_server():
     ensure_indexes()
-    app.run(debug=False, host="127.0.0.1", port=5001)
+    app.run(debug=True, host="127.0.0.1", port=5001)
 
 
 if __name__ == "__main__":

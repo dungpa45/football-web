@@ -3,24 +3,11 @@
 {% block content %}
 <div class="container">
     <div class="page-header glass top-all-header">
-        <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ league_id }}.png" alt="">
+        <img src="{{ media_url('league', league_id) }}" alt="">
         <div>
             <div class="title">Team Statistics</div>
             <div class="subtitle">{{ league_name }} · {{ current_season }} · FotMob</div>
         </div>
-        <form method="GET" class="team-stats-filters">
-            <select name="league" aria-label="League">
-                {% for key, league in leagues.items() %}
-                <option value="{{ key }}" {% if current_league == key %}selected{% endif %}>{{ league.name }}</option>
-                {% endfor %}
-            </select>
-            <select name="season" aria-label="Season">
-                {% for season in seasons %}
-                <option value="{{ season }}" {% if current_season == season %}selected{% endif %}>{{ season }}</option>
-                {% endfor %}
-            </select>
-            <button type="submit" class="btn btn-primary">Show</button>
-        </form>
     </div>
 
     <details id="team-stat-chart-details" class="glass team-stat-chart-card"
@@ -74,7 +61,7 @@
                         <li>
                             <span class="team-stat-rank">{{ loop.index }}</span>
                             <a href="{{ url_for('fm_team', team_id=team.team_id) }}" class="team-cell">
-                                <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team.team_id }}.png"
+                                <img src="{{ media_url('team', team.team_id) }}"
                                      alt="" loading="lazy">
                                 <span>{{ team.team_name }}</span>
                             </a>
@@ -216,7 +203,7 @@
                         type: 'scatter',
                         data,
                         symbol: value =>
-                            `image://https://images.fotmob.com/image_resources/logo/teamlogo/${value[3]}.png`,
+                            `image:///media/team/${value[3]}.png`,
                         symbolSize: 26,
                         emphasis: { scale: 1.5 }
                     }]
@@ -285,7 +272,7 @@ document.querySelectorAll('.team-stat-expand').forEach(button => {
                     link.className = 'team-cell';
                     link.href = team.url;
                     const logo = document.createElement('img');
-                    logo.src = `https://images.fotmob.com/image_resources/logo/teamlogo/${team.team_id}.png`;
+                    logo.src = `/media/team/${team.team_id}.png`;
                     logo.alt = '';
                     logo.loading = 'lazy';
                     const name = document.createElement('span');

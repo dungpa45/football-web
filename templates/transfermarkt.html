@@ -42,14 +42,14 @@
                         {% if player.fotmob_id %}
                         <a href="{{ url_for('fm_player', player_id=player.fotmob_id) }}" class="player-cell">
                             {% if player.image_url %}
-                            <img src="{{ player.image_url }}" alt="{{ player.player }}" loading="lazy">
+                            <img src="{{ media_url('player', player.fotmob_id) }}" alt="{{ player.player }}" loading="lazy">
                             {% endif %}
                             <span>{{ player.player }}</span>
                         </a>
                         {% else %}
                         <span class="player-cell">
                             {% if player.image_url %}
-                            <img src="{{ player.image_url }}" alt="{{ player.player }}" loading="lazy">
+                            <img src="{{ media_url('player', player.fotmob_id) }}" alt="{{ player.player }}" loading="lazy">
                             {% endif %}
                             <span>{{ player.player }}</span>
                         </span>

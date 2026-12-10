@@ -7,7 +7,7 @@
         <div>
             <div class="profile-card glass">
                 <div class="profile-header">
-                    <img src="https://images.fotmob.com/image_resources/playerimages/{{ player.id }}.png" alt="">
+                    <img src="{{ media_url('player', player.id) }}" alt="">
                     <div>
                         <div class="name">{{ player.name }}</div>
                         <div class="player-badges">
@@ -24,7 +24,7 @@
                             {% if player.primaryTeam %}
                             {% if player.primaryTeam.teamId is number and player.primaryTeam.teamId > 0 %}
                             <a href="{{ url_for('fm_team', team_id=player.primaryTeam.teamId) }}" class="player-team-badge">
-                                <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ player.primaryTeam.teamId }}.png" alt="">
+                                <img src="{{ media_url('team', player.primaryTeam.teamId) }}" alt="">
                                 <span>{{ player.primaryTeam.teamName }}</span>
                             </a>
                             {% else %}
@@ -109,7 +109,7 @@
                             <td>
                                 {% if team.teamId %}
                                 <a href="{{ url_for('fm_team', team_id=team.teamId) }}" class="team-cell" onclick="event.stopPropagation()">
-                                    <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team.teamId }}.png" alt="">
+                                    <img src="{{ media_url('team', team.teamId) }}" alt="">
                                     <span>{{ team.team }}</span>
                                 </a>
                                 {% else %}
@@ -166,7 +166,7 @@
                             <td>
                                 {% if team.teamId %}
                                 <a href="{{ url_for('fm_team', team_id=team.teamId) }}" class="team-cell" onclick="event.stopPropagation()">
-                                    <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team.teamId }}.png" alt="">
+                                    <img src="{{ media_url('team', team.teamId) }}" alt="">
                                     <span>{{ team.team }}</span>
                                 </a>
                                 {% else %}
@@ -241,7 +241,7 @@
                 <div class="player-trophy-team">
                     <div class="player-trophy-team-name">
                         {% if team_trophy.teamId is number and team_trophy.teamId > 0 %}
-                        <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ team_trophy.teamId }}.png" alt="">
+                        <img src="{{ media_url('team', team_trophy.teamId) }}" alt="">
                         {% endif %}
                         <span>{{ team_trophy.teamName }}</span>
                         <span class="team-trophy-total">{{ team_total }} {{ 'title' if team_total == 1 else 'titles' }}</span>
@@ -255,7 +255,7 @@
                     {% endif %}
                     <div class="trophy-item {{ hl }}" style="gap:10px; margin-bottom:6px; padding:6px 12px;">
                         {% if t.leagueId and t.leagueId > 0 %}
-                        <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ t.leagueId }}.png"
+                        <img src="{{ media_url('league', t.leagueId) }}"
                              style="width:22px; height:22px; object-fit:contain; flex-shrink:0;"
                              onerror="this.style.display='none';this.nextElementSibling.style.display='inline';">
                         <span class="icon" style="display:none;"><i class="fas fa-trophy"></i></span>

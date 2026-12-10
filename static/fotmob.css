@@ -171,6 +171,28 @@ a:hover { color: #c4b5fd; }
 .team-stat-group + .team-stat-group { margin-top: 24px; }
 .team-stat-group-title { margin: 0 0 12px; color: var(--text-primary); font-size: 1.15em; }
 .team-stat-card h3 { font-size: 1em; font-weight: 650; }
+.player-stat-position-filter {
+    margin: 12px 0 0; padding: 0; border: 0;
+    color: var(--text-secondary); font-size: 0.85em;
+}
+.player-stat-position-filter legend { margin-bottom: 6px; }
+.player-stat-position-options { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.player-stat-position-options label {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.player-stat-position-options input { accent-color: var(--accent-light); }
+.player-stat-position-options label:focus-within {
+    color: var(--text-primary);
+}
+.player-stat-minutes-filter {
+    display: inline-flex; align-items: center; gap: 10px;
+    color: var(--text-secondary); font-size: 0.85em;
+}
+.player-stat-minutes-filter input {
+    width: 110px; padding: 7px 9px; border: 1px solid var(--glass-border);
+    border-radius: 8px; background: var(--glass-bg); color: var(--text-primary);
+    font: inherit; font-variant-numeric: tabular-nums;
+}
 
 /* ============ TABLE ============ */
 .table-card { padding: 0; overflow: hidden; }

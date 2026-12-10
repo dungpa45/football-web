@@ -84,19 +84,19 @@
                     <td>{{ loop.index }}</td>
                     <td>
                         <a href="{{ url_for('fm_player', player_id=p.ParticiantId) }}" class="player-cell">
-                            <img src="https://images.fotmob.com/image_resources/playerimages/{{ p.ParticiantId }}.png" alt="">
+                            <img src="{{ media_url('player', p.ParticiantId) }}" alt="">
                             <span>{{ p.ParticipantName }}</span>
                         </a>
                     </td>
                     <td>
                         <a href="{{ url_for('fm_team', team_id=p.TeamId) }}" class="team-cell">
-                            <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ p.TeamId }}.png" alt="">
+                            <img src="{{ media_url('team', p.TeamId) }}" alt="">
                             <span>{{ p.TeamName }}</span>
                         </a>
                     </td>
                     <td>
                         <span class="team-cell" style="gap:6px;">
-                            <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ p.league_id }}.png" alt="{{ p.league_name }}" title="{{ p.league_name }}" style="width:18px; height:18px;">
+                            <img src="{{ media_url('league', p.league_id) }}" alt="{{ p.league_name }}" title="{{ p.league_name }}" style="width:18px; height:18px;">
                         </span>
                     </td>
                     <td>{% if p.Rating is defined and p.Rating is not none %}<span class="career-rating{% if p.Rating > 8 %} rating-high{% elif p.Rating > 7 %} rating-good{% endif %}">{{ "%.2f"|format(p.Rating) }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>

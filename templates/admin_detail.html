@@ -6,8 +6,8 @@
 
     <!-- HEADER -->
     <div class="page-header glass">
-        <img src="https://images.fotmob.com/image_resources/playerimages/{{ player.fotmob_id }}.png"
-             onerror="this.src='https://images.fotmob.com/image_resources/playerimages/0.png'" alt="">
+        <img src="{{ media_url('player', player.fotmob_id) }}"
+             onerror="this.src='{{ media_url('player', 0) }}'" alt="">
         <div>
             <div class="title">{{ player.name }}</div>
             <div class="subtitle">

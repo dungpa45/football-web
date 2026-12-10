@@ -20,50 +20,45 @@ When a supercup has no competition-level player feed, completed eligible fixture
 
 All-club rating is an approximate weighted mean of published competition averages, using the number of rated appearances rather than an unweighted mean. Unrated matches are excluded. Minutes, appearances, xG, and xA show `—` when coverage cannot establish a full total. All three tabs share a season-total cache (15 minutes for the current season, 24 hours for past seasons); cold loads fetch competition datasets with at most five workers rather than fetching individual player profiles. The independent Transfermarkt worker refreshes the current season every 10 minutes and historical seasons every 24 hours through shared MongoDB. The app remains available while those background warm-ups run. Incomplete aggregates are cached for the same TTL, then retried on the next worker refresh.
 
-## Run with Docker Compose and MongoDB Atlas
+## Run with Docker Compose (Atlas or local MongoDB)
 
 1. Copy `.env.example` to `.env`.
-2. Set `MONGO_URI` to your Atlas connection string and `MONGO_DB_NAME` to the intended database. URL-encode special characters in the connection string's username and password. Alternatively, for the existing `cluster0.wbx8bpm.mongodb.net` cluster, keep `username` and `password` and leave `MONGO_URI` and `MONGO_HOST` unset; the code constructs the Atlas URI and escapes credentials automatically, including in production. Replace the admin credentials and `FLASK_SECRET_KEY` placeholders with unique random values.
-3. Set `COOKIE_SECURE=false` for local HTTP testing. Use `true` behind HTTPS in production.
-4. Start the app:
+2. Choose one MongoDB target:
+   - **Atlas:** keep `MONGO_URI`, set it to your Atlas connection string, and set `MONGO_DB_NAME` to the intended database. URL-encode special characters in the connection string's username and password. Alternatively, for the existing `cluster0.wbx8bpm.mongodb.net` cluster, keep `username` and `password` and leave `MONGO_URI` and `MONGO_HOST` unset; the code constructs the Atlas URI and escapes credentials automatically.
+   - **Local:** comment out or remove `MONGO_URI`, then set `MONGO_HOST=mongodb`, `MONGO_PORT=27017`, `MONGO_USER`, and `MONGO_PASS`. Compose uses the same username and password to initialize a local MongoDB admin user and connect the app. This initialization only happens when `data/` is empty; if it already contains a database created without authentication, create the user in that database rather than deleting the data. Compose starts the local `mongo:4.4.29` service only when its `local-mongo` profile is enabled. MongoDB files are stored in the host-side `data/` directory next to `docker-compose.yml`, mounted at `/data/db`; the directory is excluded from Git. MongoDB 4.4 is end-of-life; use this only when that version is specifically required, not for a new production deployment.
+3. Replace the admin credentials and `FLASK_SECRET_KEY` placeholders. Set `COOKIE_SECURE=false` for local HTTP testing; use `true` behind HTTPS in production.
+4. Start the app with Atlas:
 
    ```bash
    docker compose up --build
    ```
 
-5. Open [http://127.0.0.1:5001](http://127.0.0.1:5001). `/healthz` reports process liveness; `/readyz` checks Atlas connectivity.
-
-Compose starts the app and a separate Transfermarkt worker, loading `.env` for both with `env_file`. The worker image includes Playwright, Chromium, and BeautifulSoup. It stores a daily top-30 snapshot in MongoDB, matches names to FotMob profiles where possible, and prewarms current-season all-club statistics every 10 minutes; matched players link to their in-app profiles and use FotMob headshots. The app displays the player list on the Transfermarkt page and exposes JSON at `/api/transfermarkt/players`. It does not construct or override a MongoDB URI; `mongo.py` resolves the Atlas configuration and selects the database. `.env` remains excluded from the image and Git. The former standalone Atlas Compose file is no longer needed.
-
-Ensure the Atlas network access list permits the server's outbound IP and that its database user has the required access. Keep using the intended existing Atlas database; changing `MONGO_DB_NAME` or `MONGO_URI` does not move honours data automatically.
-
-Removing local MongoDB and Mongo Express from Compose does not delete their existing data or stop already-running orphan containers. Review any old containers separately; do not delete database files or volumes without a verified backup.
-
-## Prepare a separate VPS staging deployment
-
-The staging override runs only the app on `127.0.0.1:5002`. Use a separate Atlas database and credentials restricted to that database; staging must not point at the production honours database. The override requires an explicit staging env file so it does not inherit the application's production `.env`.
-
-1. Copy the project to a separate directory without overwriting the existing checkout or its `.env`. Create a private staging env file outside the repository from `.env.example`. Configure its staging Atlas connection, a distinct `MONGO_DB_NAME` such as `football_staging`, new admin credentials, and a new Flask secret. Set `COOKIE_SECURE=true` for HTTPS.
-2. From the new directory, start only the staging project:
+   Or start it with local MongoDB:
 
    ```bash
-   STAGING_ENV_FILE="$HOME/.config/football-web/staging.env" docker compose --env-file "$HOME/.config/football-web/staging.env" -p football-web-staging -f docker-compose.yml -f docker-compose.staging.yml up -d --build
+   docker compose --profile local-mongo up --build
    ```
 
-3. Check `http://127.0.0.1:5002/readyz` on the VPS, verify that staging uses the intended database, and configure HTTPS and restricted admin access before exposing it.
+5. Open [http://127.0.0.1:5001](http://127.0.0.1:5001). `/healthz` reports process liveness; `/readyz` checks MongoDB connectivity.
 
-Staging starts with its own data. If honours are needed for testing, restore a verified backup into the separate staging database and verify the restored records. Never overwrite or drop production collections, and keep production available for rollback.
+Compose starts the app and a separate Transfermarkt worker, loading `.env` for both with `env_file`. Both use the selected MongoDB target. `MONGO_USER` and `MONGO_PASS` are used for local MongoDB; when `MONGO_URI` is set for Atlas, its credentials must be included in that URI and these two variables do not override it. The worker image includes Playwright, Chromium, and BeautifulSoup. It stores a daily top-30 snapshot in MongoDB, matches names to FotMob profiles where possible, and prewarms current-season all-club statistics every 10 minutes. Player headshots and main league logos are preloaded by the worker; other FotMob player, club, and league images are cached on first request in the host-side `media-cache/` directory, shared by both containers and excluded from Git. Set `MEDIA_CACHE_GID` in `.env` to the host's group ID (`id -g`), then make the cache directory host-owned and group-writable/setgid (the Quick start commands do this); both containers receive that group, allowing host-run and container-run processes to share cached files. The app displays the player list on the Transfermarkt page and exposes JSON at `/api/transfermarkt/players`. `.env` remains excluded from the image and Git.
 
 ## Run without Docker
 
-Configure the Atlas connection in `.env` and set `COOKIE_SECURE=false` for local HTTP, then run:
+For Atlas, configure `MONGO_URI` in `.env`. For local MongoDB, comment out or remove `MONGO_URI` and set `MONGO_USER` and `MONGO_PASS`. Start only the MongoDB service from Compose; its port is published to `127.0.0.1` for the host app:
+
+```bash
+docker compose --profile local-mongo up -d mongodb
+```
+
+Set `COOKIE_SECURE=false` for local HTTP. Install dependencies, then run against local MongoDB with a host override (`mongodb` is the Compose service name and is only resolvable inside Docker):
 
 ```bash
 pip install -r requirements.txt
-python app.py
+MONGO_HOST=127.0.0.1 python3 app.py
 ```
 
-The development server binds to `127.0.0.1:5001` and has debugging disabled.
+The development server binds to `127.0.0.1:5001` and has debugging disabled. Ensure `media-cache/` is writable by the host user running both the app and worker.
 Run `python transfermark_worker.py` in a separate terminal before or alongside `python app.py`. The worker requires `requirements.transfermark.txt` and a locally installed Playwright Chromium browser. It prewarms the current season and all historical seasons listed by FotMob; allow the worker time to fill the cache before opening those pages. Both processes must use the same MongoDB database; the in-memory fallback cache is not shared across processes.
 
 ```bash

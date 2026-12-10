@@ -26,11 +26,15 @@
                 <option value="{{ s }}" {% if current_season == s %}selected{% endif %}>{{ s }}</option>
                 {% endfor %}
             </select>
+            {% if request.endpoint in ('fm_player_stats', 'fm_team_stats') %}
+            <button type="submit" formaction="{{ request.path }}">Show</button>
+            {% endif %}
             <button type="submit" formaction="{{ url_for('fm_standings') }}">Standings</button>
             <button type="submit" formaction="{{ url_for('fm_topscorers') }}">Top Scorers</button>
             <button type="submit" formaction="{{ url_for('fm_topassists') }}">Top Assists</button>
             <button type="submit" formaction="{{ url_for('fm_topga') }}">G+A</button>
             <a href="{{ url_for('fm_all_topscorers') }}" class="nav-link" style="font-size:0.82em;">🌍 All Leagues</a>
+            <a href="{{ url_for('fm_player_stats', league=current_league, season=current_season) }}" class="nav-link" style="font-size:0.82em;">Player Stats</a>
             <a href="{{ url_for('fm_team_stats', league=current_league, season=current_season) }}" class="nav-link" style="font-size:0.82em;">Team Stats</a>
         </form>
         {% endif %}

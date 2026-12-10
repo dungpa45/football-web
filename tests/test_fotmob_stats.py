@@ -81,6 +81,149 @@ class FotmobStatsTests(unittest.TestCase):
             "team_id": 20, "team_name": "Other", "value": 6,
         })
 
+    def test_player_scatter_stats_join_metrics_and_minutes_by_player(self):
+        page = {
+            "allAvailableSeasons": ["2026/2027"],
+            "stats": {"players": [
+                {"name": name, "fetchAllUrl": f"https://data.fotmob.com/{name}.json"}
+                for name in ("total_att_assist", "won_contest", "mins_played")
+            ]},
+        }
+        feeds = {
+            "total_att_assist": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 8, "Positions": [115]},
+                {"ParticiantId": 20, "ParticipantName": "Other", "TeamName": "Other FC", "StatValue": 3, "Positions": [33]},
+            ],
+            "won_contest": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 12},
+                {"ParticiantId": 20, "ParticipantName": "Other", "TeamName": "Other FC", "StatValue": 9},
+            ],
+            "mins_played": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 900},
+                {"ParticiantId": 20, "ParticipantName": "Other", "TeamName": "Other FC", "StatValue": 450},
+            ],
+        }
+
+        with patch.object(fotmob, "get_league_page", return_value=page), patch.object(
+            fotmob, "get_cached", return_value=None
+        ), patch.object(
+            fotmob, "_fetch_json",
+            side_effect=lambda url: {
+                "TopLists": [{"StatList": feeds[url.rsplit("/", 1)[-1].removesuffix(".json")]}]
+            },
+        ), patch.object(fotmob, "set_cached") as set_cached:
+            rows = fotmob.get_player_scatter_stats("epl", "2026/2027")
+
+        self.assertEqual(rows, [
+            {
+                "player_id": 10, "player_name": "Player", "team_names": "Team",
+                "total_att_assist": 8, "won_contest": 12, "minutes": 900,
+                "position": "Striker",
+            },
+            {
+                "player_id": 20, "player_name": "Other", "team_names": "Other FC",
+                "total_att_assist": 3, "won_contest": 9, "minutes": 450,
+                "position": "Center Back",
+            },
+        ])
+        self.assertEqual(set_cached.call_count, 3)
+
+    def test_player_positions_are_normalized_to_full_roles(self):
+        position_roles = {
+            32: "Right Back",
+            33: "Center Back",
+            57: "Left Wing-Back",
+            71: "Right Midfielder",
+            78: "Left Midfielder",
+            83: "Right Winger",
+            87: "Left Winger",
+        }
+        for position_code, role in position_roles.items():
+            with self.subTest(position_code=position_code):
+                row = fotmob._normalize_player_stat_row({
+                    "ParticiantId": position_code,
+                    "ParticipantName": "Player",
+                    "StatValue": 1,
+                    "Positions": [position_code],
+                })
+                self.assertEqual(row["position"], role)
+
+    def test_player_shooting_scatter_stats_join_metrics_and_minutes_by_player(self):
+        stat_names = ("expected_goalsontarget", "total_scoring_att", "mins_played")
+        page = {
+            "allAvailableSeasons": ["2026/2027"],
+            "stats": {"players": [
+                {"name": name, "fetchAllUrl": f"https://data.fotmob.com/{name}.json"}
+                for name in stat_names
+            ]},
+        }
+        feeds = {
+            "expected_goalsontarget": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 2.5},
+            ],
+            "total_scoring_att": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 3.2},
+            ],
+            "mins_played": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 900},
+            ],
+        }
+
+        with patch.object(fotmob, "get_league_page", return_value=page), patch.object(
+            fotmob, "get_cached", return_value=None
+        ), patch.object(
+            fotmob, "_fetch_json",
+            side_effect=lambda url: {
+                "TopLists": [{
+                    "StatList": feeds[url.rsplit("/", 1)[-1].removesuffix(".json")]
+                }]
+            },
+        ):
+            rows = fotmob.get_player_shooting_scatter_stats("epl", "2026/2027")
+
+        self.assertEqual(rows, [{
+            "player_id": 10, "player_name": "Player", "team_names": "Team",
+            "expected_goalsontarget": 2.5, "total_scoring_att": 3.2, "minutes": 900,
+        }])
+
+    def test_player_long_balls_scatter_stats_join_metrics_and_minutes_by_player(self):
+        stat_names = ("lbp_total", "accurate_long_balls", "mins_played")
+        page = {
+            "allAvailableSeasons": ["2026/2027"],
+            "stats": {"players": [
+                {"name": name, "fetchAllUrl": f"https://data.fotmob.com/{name}.json"}
+                for name in stat_names
+            ]},
+        }
+        feeds = {
+            "lbp_total": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 3.2},
+            ],
+            "accurate_long_balls": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 2.4},
+            ],
+            "mins_played": [
+                {"ParticiantId": 10, "ParticipantName": "Player", "TeamName": "Team", "StatValue": 900},
+            ],
+        }
+
+        with patch.object(fotmob, "get_league_page", return_value=page), patch.object(
+            fotmob, "get_cached", return_value=None
+        ), patch.object(
+            fotmob, "_fetch_json",
+            side_effect=lambda url: {
+                "TopLists": [{
+                    "StatList": feeds[url.rsplit("/", 1)[-1].removesuffix(".json")]
+                }]
+            },
+        ):
+            rows = fotmob.get_player_long_balls_scatter_stats("epl", "2026/2027")
+
+        self.assertEqual(rows, [{
+            "player_id": 10, "player_name": "Player", "team_names": "Team",
+            "lbp_total": 3.2, "accurate_long_balls": 2.4, "minutes": 900,
+        }])
+
     def test_all_league_tabs_join_full_ratings_without_changing_ranks_or_cache(self):
         leagues = {key: fotmob.LEAGUES[key] for key in ("epl", "bundes")}
         source = {

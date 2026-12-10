@@ -8,6 +8,7 @@ from requests.exceptions import Timeout
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from bs4 import BeautifulSoup
 from cache import get_cached, set_cached, TTL_CURRENT_SEASON, TTL_PAST_SEASON, TTL_PLAYER, TTL_TEAM
@@ -363,6 +364,210 @@ def get_team_stat(league_key, season, stat_key):
     return {"rows": rows, "error": None}
 
 
+_PLAYER_POSITION_LABELS = {
+    1: "Forward",
+    2: "Midfielder",
+    3: "Forward",
+    11: "Goalkeeper",
+    32: "Right Back",
+    33: "Center Back",
+    34: "Center Back",
+    35: "Center Back",
+    36: "Center Back",
+    37: "Center Back",
+    38: "Left Back",
+    51: "Right Wing-Back",
+    57: "Left Wing-Back",
+    59: "Left Wing-Back",
+    62: "Right Wing-Back",
+    63: "Midfielder",
+    64: "Defensive Midfielder",
+    65: "Defensive Midfielder",
+    66: "Defensive Midfielder",
+    68: "Left Wing-Back",
+    71: "Right Midfielder",
+    72: "Right Midfielder",
+    73: "Central Midfielder",
+    74: "Central Midfielder",
+    75: "Central Midfielder",
+    76: "Central Midfielder",
+    77: "Central Midfielder",
+    78: "Left Midfielder",
+    79: "Left Midfielder",
+    82: "Right Winger",
+    83: "Right Winger",
+    84: "Attacking Midfielder",
+    85: "Attacking Midfielder",
+    86: "Attacking Midfielder",
+    87: "Left Winger",
+    88: "Left Winger",
+    95: "Attacking Midfielder",
+    103: "Right Winger",
+    104: "Striker",
+    105: "Striker",
+    106: "Striker",
+    107: "Left Winger",
+    114: "Forward",
+    115: "Striker",
+}
+PLAYER_POSITIONS = (
+    "Goalkeeper",
+    "Center Back",
+    "Right Back",
+    "Left Back",
+    "Right Wing-Back",
+    "Left Wing-Back",
+    "Defensive Midfielder",
+    "Central Midfielder",
+    "Attacking Midfielder",
+    "Right Midfielder",
+    "Left Midfielder",
+    "Midfielder",
+    "Right Winger",
+    "Left Winger",
+    "Striker",
+    "Forward",
+)
+
+
+def _normalize_player_stat_row(row):
+    player_id = row.get("ParticiantId", row.get("ParticipantId", row.get("PlayerId")))
+    if isinstance(player_id, str) and player_id.isdigit():
+        player_id = int(player_id)
+    if not isinstance(player_id, int) or player_id <= 0:
+        return None
+
+    player_name = row.get("ParticipantName") or row.get("PlayerName")
+    if not isinstance(player_name, str) or not player_name.strip():
+        return None
+
+    value = row.get("StatValue", row.get("value"))
+    if value is None and isinstance(row.get("stat"), dict):
+        value = row["stat"].get("value")
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+
+    team_name = row.get("TeamName") or row.get("teamName") or ""
+    normalized = {
+        "player_id": player_id,
+        "player_name": player_name.strip(),
+        "team_name": team_name if isinstance(team_name, str) else "",
+        "value": value,
+    }
+    positions = row.get("Positions")
+    if isinstance(positions, list) and positions:
+        position = _PLAYER_POSITION_LABELS.get(positions[0])
+        if position:
+            normalized["position"] = position
+    return normalized
+
+
+def _fetch_player_stat(entry, ttl):
+    stat_url = entry.get("fetchAllUrl")
+    if not isinstance(stat_url, str) or not stat_url.startswith(DATA_URL + "/"):
+        raise requests.RequestException("FotMob player statistic is missing a valid URL")
+
+    cache_key = f"player-stat:v1:{stat_url}"
+    rows = get_cached(cache_key)
+    if rows is None:
+        data = _fetch_json(stat_url)
+        if not isinstance(data, dict):
+            raise requests.RequestException("FotMob returned invalid player-stat data")
+        top_lists = data.get("TopLists") or []
+        rows = top_lists[0].get("StatList") if top_lists else None
+        if not isinstance(rows, list):
+            raise requests.RequestException(
+                f"FotMob returned no player-stat dataset for {entry.get('name')}"
+            )
+        set_cached(cache_key, rows, ttl)
+
+    return [
+        normalized
+        for row in rows
+        if isinstance(row, dict)
+        and (normalized := _normalize_player_stat_row(row)) is not None
+    ]
+
+
+def _get_player_scatter_stats(league_key, season, stat_names):
+    league_data = _team_stat_page(league_key, season)
+    entries = (league_data.get("stats") or {}).get("players") or []
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise requests.RequestException("FotMob returned invalid player-stat metadata")
+
+    required = (*stat_names, "mins_played")
+    entries_by_name = {
+        entry.get("name"): entry
+        for entry in entries
+        if isinstance(entry.get("name"), str)
+    }
+    if any(name not in entries_by_name for name in required):
+        return None
+
+    ttl = _season_ttl(season, league_data)
+    with ThreadPoolExecutor(max_workers=len(required)) as executor:
+        stat_rows = list(executor.map(
+            lambda name: _fetch_player_stat(entries_by_name[name], ttl),
+            required,
+        ))
+
+    players = {}
+    for stat_name, rows in zip(required, stat_rows):
+        for row in rows:
+            player = players.setdefault(row["player_id"], {
+                "player_id": row["player_id"],
+                "player_name": row["player_name"],
+                "team_names": [],
+                **{name: None for name in stat_names},
+                "minutes": None,
+            })
+            if row["team_name"] and row["team_name"] not in player["team_names"]:
+                player["team_names"].append(row["team_name"])
+            if row.get("position") and "position" not in player:
+                player["position"] = row["position"]
+            field = "minutes" if stat_name == "mins_played" else stat_name
+            player[field] = (player[field] or 0) + row["value"]
+
+    return [
+        {
+            **player,
+            "team_names": ", ".join(player["team_names"]),
+        }
+        for player in players.values()
+        if all(player[field] is not None for field in (*stat_names, "minutes"))
+    ]
+
+
+def get_player_scatter_stats(league_key, season=None):
+    """Return player attacking assists, won contests, and minutes for a season."""
+    return _get_player_scatter_stats(
+        league_key, season, ("total_att_assist", "won_contest")
+    )
+
+
+def get_player_shooting_scatter_stats(league_key, season=None):
+    """Return player xGOT, shots per 90, and minutes for a season."""
+    return _get_player_scatter_stats(
+        league_key, season, ("expected_goalsontarget", "total_scoring_att")
+    )
+
+
+def get_player_long_balls_scatter_stats(league_key, season=None):
+    """Return player long balls, accurate long balls, and minutes for a season."""
+    return _get_player_scatter_stats(
+        league_key, season, ("lbp_total", "accurate_long_balls")
+    )
+
+
+def get_player_clearances_scatter_stats(league_key, season=None):
+    """Return player clearances, block, and minutes for a season."""
+    return _get_player_scatter_stats(
+        league_key, season, ("effective_clearance", "outfielder_block")
+    )
+
+
 # ============================================================
 # =============== PLAYER INFO ================================
 # ============================================================
@@ -495,18 +700,18 @@ def get_team_coach_history(team_id):
 # ============================================================
 
 def get_player_image_url(player_id):
-    """URL ảnh cầu thủ trên FotMob."""
-    return f"https://images.fotmob.com/image_resources/playerimages/{player_id}.png"
+    """URL ảnh cầu thủ được cache trên máy."""
+    return f"/media/player/{player_id}.png"
 
 
 def get_team_image_url(team_id):
-    """URL logo đội bóng trên FotMob."""
-    return f"https://images.fotmob.com/image_resources/logo/teamlogo/{team_id}.png"
+    """URL logo đội bóng được cache trên máy."""
+    return f"/media/team/{team_id}.png"
 
 
 def get_league_image_url(league_id):
-    """URL logo giải đấu trên FotMob."""
-    return f"https://images.fotmob.com/image_resources/logo/leaguelogo/{league_id}.png"
+    """URL logo giải đấu được cache trên máy."""
+    return f"/media/league/{league_id}.png"
 
 
 def _with_player_ratings(players, league_key, season):

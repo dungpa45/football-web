@@ -74,6 +74,14 @@ class AppBehaviorTests(unittest.TestCase):
         self.assertIsNotNone(link)
         self.assertIn("Transfermarkt Top 30", link.get_text())
 
+    def test_home_has_player_stats_navigation(self):
+        response = self.client.get("/")
+        page = BeautifulSoup(response.data, "html.parser")
+        button = page.select_one('button[formaction="/player-stats"]')
+
+        self.assertIsNotNone(button)
+        self.assertIn("Player Stats", button.get_text())
+
     def test_transfermarkt_page_renders_only_top_30_players(self):
         snapshot = {
             "players": [
@@ -106,7 +114,7 @@ class AppBehaviorTests(unittest.TestCase):
         self.assertEqual(rows[0].select_one("a.player-cell")["href"], "/player/1")
         self.assertEqual(
             rows[0].select_one("img")["src"],
-            "https://images.fotmob.com/image_resources/playerimages/1.png",
+            "/media/player/1.png",
         )
         self.assertNotIn("example.com", str(page))
 
@@ -158,7 +166,15 @@ class AppBehaviorTests(unittest.TestCase):
         self.assertEqual(expand.select_one(".team-stat-expand-label").get_text(strip=True), "Expand")
         self.assertEqual(expand["aria-expanded"], "false")
         self.assertIsNotNone(cards[0].select_one(".team-stat-extra[hidden]"))
-        self.assertEqual(len(page.select(".team-stats-filters select")), 2)
+        self.assertEqual(len(page.select("select")), 2)
+        self.assertEqual(
+            page.select_one('.nav-form button[formaction="/team-stats"]').get_text(strip=True),
+            "Show",
+        )
+        self.assertEqual(
+            [button.get_text(strip=True) for button in page.select(".nav-form button")],
+            ["Show", "Standings", "Top Scorers", "Top Assists", "G+A"],
+        )
         chart = page.select_one("#team-stat-scatter")
         self.assertIsNotNone(chart)
         self.assertEqual(chart.get("role"), "img")
@@ -177,7 +193,7 @@ class AppBehaviorTests(unittest.TestCase):
         self.assertIn("/api/team-stats/accurate_pass_team", str(page))
         self.assertIn("/api/team-stats/possession_percentage_team", str(page))
         self.assertIn("/api/team-stats/poss_won_att_3rd_team", str(page))
-        self.assertIn("image://https://images.fotmob.com/image_resources/logo/teamlogo/", str(page))
+        self.assertIn("image:///media/team/", str(page))
 
     def test_team_stat_data_endpoint_returns_expanded_rows(self):
         result = {
@@ -197,6 +213,148 @@ class AppBehaviorTests(unittest.TestCase):
         get_stat.assert_called_once_with("epl", "2025/2026", "clean_sheet_team")
         self.assertEqual(response.json["rows"][0]["team_name"], "Other")
         self.assertEqual(response.json["rows"][0]["url"], "/team/20")
+
+    def test_player_stats_page_has_lazy_chart_and_minutes_filter(self):
+        response = self.client.get(
+            "/player-stats?league=epl&season=2025%2F2026&min_minutes=900"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        page = BeautifulSoup(response.data, "html.parser")
+        self.assertEqual(page.select_one(".title").get_text(strip=True), "Player Statistics")
+        self.assertEqual(page.select_one("#player-stat-min-minutes")["value"], "900")
+        position_filters = page.select(".player-stat-position-filter")
+        self.assertEqual(len(position_filters), 4)
+        chart_cards = page.select("details.team-stat-chart-card")
+        self.assertEqual(len(position_filters), len(chart_cards))
+        self.assertEqual(len({item["id"] for item in position_filters}), 4)
+        self.assertTrue(all(
+            chart.select_one(".player-stat-position-filter")
+            for chart in chart_cards
+        ))
+        expected_positions = [
+            "Goalkeeper", "Center Back", "Right Back", "Left Back",
+            "Right Wing-Back", "Left Wing-Back", "Defensive Midfielder",
+            "Central Midfielder", "Attacking Midfielder", "Right Midfielder",
+            "Left Midfielder", "Midfielder", "Right Winger", "Left Winger",
+            "Striker", "Forward",
+        ]
+        for position_filter in position_filters:
+            self.assertEqual(
+                [
+                    label.get_text(" ", strip=True)
+                    for label in position_filter.select(".player-stat-position-options label")
+                ],
+                expected_positions,
+            )
+            self.assertEqual(
+                [
+                    checkbox.get("value")
+                    for checkbox in position_filter.select('input[type="checkbox"]')
+                ],
+                expected_positions,
+            )
+            self.assertTrue(all(
+                checkbox.has_attr("checked")
+                for checkbox in position_filter.select('input[type="checkbox"]')
+            ))
+        self.assertIn("more than 5 chances created", page.get_text())
+        self.assertIn("more than 1 successful dribbles per 90", page.get_text())
+        details = page.select_one("#player-stat-scatter-details")
+        self.assertIsNotNone(details)
+        self.assertFalse(details.has_attr("open"))
+        self.assertIn("/api/player-stats/scatter", details["data-url"])
+        shooting_details = page.select_one("#player-shooting-scatter-details")
+        self.assertIsNotNone(shooting_details)
+        self.assertFalse(shooting_details.has_attr("open"))
+        self.assertIn("/api/player-stats/shooting-scatter", shooting_details["data-url"])
+        self.assertEqual(page.select_one("#player-shooting-min-minutes")["value"], "900")
+        long_balls_details = page.select_one("#player-long-balls-scatter-details")
+        self.assertIsNotNone(long_balls_details)
+        self.assertFalse(long_balls_details.has_attr("open"))
+        self.assertIn("/api/player-stats/long-balls-scatter", long_balls_details["data-url"])
+        self.assertEqual(page.select_one("#player-long-balls-min-minutes")["value"], "900")
+        self.assertEqual(len(page.select("select")), 2)
+        self.assertEqual(
+            page.select_one('.nav-form button[formaction="/player-stats"]').get_text(strip=True),
+            "Show",
+        )
+        self.assertEqual(
+            [button.get_text(strip=True) for button in page.select(".nav-form button")],
+            ["Show", "Standings", "Top Scorers", "Top Assists", "G+A"],
+        )
+        player_stats_script = page.select_one('script[src="/static/player_stats.js"]')
+        self.assertIsNotNone(player_stats_script)
+        self.assertFalse(any(
+            script.get("src") is None for script in page.select("script")
+        ))
+        self.assertEqual(self.client.get(player_stats_script["src"]).status_code, 200)
+        self.assertNotIn("echarts", " ".join(
+            script.get("src", "") for script in page.select("script[src]")
+        ))
+        self.assertIn("Player Stats", page.get_text())
+
+    def test_player_stats_page_rejects_invalid_minimum_minutes(self):
+        response = self.client.get("/player-stats?min_minutes=-1")
+        self.assertEqual(response.status_code, 400)
+
+    def test_player_scatter_endpoint_returns_player_stats(self):
+        rows = [{
+            "player_id": 10,
+            "player_name": "Player",
+            "team_names": "Team",
+            "total_att_assist": 8,
+            "won_contest": 12,
+            "minutes": 900,
+        }]
+        with patch.object(app_module, "get_player_scatter_stats", return_value=rows) as get_stats:
+            response = self.client.get(
+                "/api/player-stats/scatter?league=epl&season=2025%2F2026"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        get_stats.assert_called_once_with("epl", "2025/2026")
+        self.assertEqual(response.json["rows"], rows)
+
+    def test_player_shooting_scatter_endpoint_returns_player_stats(self):
+        rows = [{
+            "player_id": 10,
+            "player_name": "Player",
+            "team_names": "Team",
+            "expected_goalsontarget": 2.5,
+            "total_scoring_att": 3.2,
+            "minutes": 900,
+        }]
+        with patch.object(
+            app_module, "get_player_shooting_scatter_stats", return_value=rows
+        ) as get_stats:
+            response = self.client.get(
+                "/api/player-stats/shooting-scatter?league=epl&season=2025%2F2026"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        get_stats.assert_called_once_with("epl", "2025/2026")
+        self.assertEqual(response.json["rows"], rows)
+
+    def test_player_long_balls_scatter_endpoint_returns_player_stats(self):
+        rows = [{
+            "player_id": 10,
+            "player_name": "Player",
+            "team_names": "Team",
+            "lbp_total": 3.2,
+            "accurate_long_balls": 2.4,
+            "minutes": 900,
+        }]
+        with patch.object(
+            app_module, "get_player_long_balls_scatter_stats", return_value=rows
+        ) as get_stats:
+            response = self.client.get(
+                "/api/player-stats/long-balls-scatter?league=epl&season=2025%2F2026"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        get_stats.assert_called_once_with("epl", "2025/2026")
+        self.assertEqual(response.json["rows"], rows)
 
     def test_transfermarkt_page_does_not_link_unmatched_players_externally(self):
         snapshot = {
@@ -461,7 +619,7 @@ class AppBehaviorTests(unittest.TestCase):
         page = BeautifulSoup(response.data, "html.parser")
         self.assertIn("51 titles", page.get_text())
         self.assertIn("2023/2024", page.get_text())
-        self.assertIsNotNone(page.select_one('img[src*="/leaguelogo/dark/87.png"]'))
+        self.assertIsNotNone(page.select_one('img[src="/media/league/87.png"]'))
         self.assertNotIn("Runner-up only", page.get_text())
 
     def test_player_info_and_long_award_lists(self):
@@ -652,7 +810,7 @@ class AppBehaviorTests(unittest.TestCase):
         )
         self.assertEqual(
             [img['src'] for img in page.select('.career-team-row .team-cell img')],
-            ['https://images.fotmob.com/image_resources/logo/teamlogo/20.png'],
+            ['/media/team/20.png'],
         )
         self.assertIsNone(page.select_one('a.player-team-badge'))
         self.assertEqual(page.select_one('.player-team-badge').get_text(strip=True), 'Unlisted Current Club')

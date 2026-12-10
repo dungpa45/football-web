@@ -9,7 +9,7 @@
             <div class="league-grid">
                 {% for key, val in leagues.items() %}
                 <label class="league-btn" data-key="{{ key }}">
-                    <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ val.id }}.png" alt="{{ val.name }}">
+                    <img src="{{ media_url('league', val.id) }}" alt="{{ val.name }}">
                     <span>{{ val.name }}</span>
                     <input type="radio" name="league" value="{{ key }}" style="display:none" {% if loop.first %}checked{% endif %}>
                 </label>
@@ -46,6 +46,9 @@
                 <div class="actions" style="margin-top:10px;">
                     <button type="submit" class="btn btn-outline" formaction="{{ url_for('fm_team_stats') }}">
                         <i class="fas fa-chart-bar"></i> Team Stats
+                    </button>
+                    <button type="submit" class="btn btn-outline" formaction="{{ url_for('fm_player_stats') }}">
+                        <i class="fas fa-chart-line"></i> Player Stats
                     </button>
                 </div>
                 <div class="actions" style="margin-top:10px;">

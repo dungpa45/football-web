@@ -9,8 +9,10 @@ from pymongo.errors import PyMongoError
 import requests
 
 import club_stats
+from media_cache import cache_media
 from mongo import my_db
 from transfermark import get_most_valuable_players
+from fotmob import LEAGUES
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +114,23 @@ def refresh_market_values():
         },
         upsert=True,
     )
+    for player in players:
+        fotmob_id = player.get("fotmob_id")
+        if not fotmob_id:
+            continue
+        try:
+            cache_media("player", fotmob_id)
+        except (OSError, requests.RequestException, ValueError) as exc:
+            logger.warning("Could not cache player image for %s: %s", fotmob_id, exc)
+    for league in LEAGUES.values():
+        try:
+            cache_media("league", league["id"])
+        except (OSError, requests.RequestException, ValueError) as exc:
+            logger.warning(
+                "Could not cache league image for %s: %s",
+                league["id"],
+                exc,
+            )
     logger.info("Saved %d Transfermarkt players at %s", len(players), updated_at.isoformat())
 
 

@@ -5,7 +5,7 @@
     <!-- Team Header -->
     <div class="glass" style="padding: 28px; margin-bottom: 24px;">
         <div class="team-header">
-            <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ details.id }}.png" alt="">
+            <img src="{{ media_url('team', details.id) }}" alt="">
             <div>
                 <div class="name">{{ details.name }}</div>
                 <div class="country">{{ details.country }} · {{ details.latestSeason }}</div>
@@ -71,9 +71,9 @@
                 <div class="glass" style="padding: 20px; margin-bottom: 20px;">
                     <div class="section-title"><i class="fas fa-user-tie"></i> Head Coach</div>
                     <a href="{{ url_for('fm_coach', coach_id=coach.id) }}" style="display:flex; align-items:center; gap:16px; text-decoration:none;">
-                        <img src="https://images.fotmob.com/image_resources/playerimages/{{ coach.id }}.png" alt=""
+                        <img src="{{ media_url('player', coach.id) }}" alt=""
                              style="width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid var(--accent);"
-                             onerror="this.src='https://images.fotmob.com/image_resources/playerimages/default.png';">
+                             onerror="this.src='{{ media_url('player', 'default') }}';">
                         <div>
                             <div style="font-size:1.2em; font-weight:600; color:var(--text-primary);">{{ coach.name }}</div>
                             <div style="color:var(--text-secondary); font-size:0.9em;">
@@ -87,7 +87,7 @@
                 {% if league_pos %}
                 <div class="glass" style="padding: 20px; margin-bottom: 20px;">
                     <div class="section-title">
-                        <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ league_id_pos }}.png"
+                        <img src="{{ media_url('league', league_id_pos) }}"
                              alt="" style="width:22px; height:22px; object-fit:contain;"
                              onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
                         <i class="fas fa-list-ol" style="display:none;"></i>
@@ -144,7 +144,7 @@
                     <div class="trophy-compact-grid">
                         {% for t in trophy_list %}
                         <div class="trophy-compact-item">
-                            <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ t.league_id }}.png"
+                            <img src="{{ media_url('league', t.league_id) }}"
                                  alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
                             <i class="fas fa-trophy" style="display:none; color:var(--yellow); font-size:0.9em;"></i>
                             <span class="trophy-compact-count">{{ t.won }}×</span>
@@ -179,7 +179,7 @@
                             <td>{{ loop.index }}</td>
                             <td>
                                 <a href="{{ url_for('fm_player', player_id=p.id) }}" class="player-cell">
-                                    <img src="https://images.fotmob.com/image_resources/playerimages/{{ p.id }}.png" alt="">
+                                    <img src="{{ media_url('player', p.id) }}" alt="">
                                     <span>{{ p.name }}</span>
                                 </a>
                             </td>
@@ -267,13 +267,13 @@
                             <td>{{ m.shirtNumber or '-' }}</td>
                             <td>
                                 <a href="{{ url_for('fm_player', player_id=m.id) }}" class="player-cell">
-                                    <img src="https://images.fotmob.com/image_resources/playerimages/{{ m.id }}.png" alt="">
+                                    <img src="{{ media_url('player', m.id) }}" alt="">
                                     <span>{{ m.name }}</span>
                                 </a>
                             </td>
                             <td>
                                 <span class="player-cell" style="gap:6px;">
-                                    <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ m.ccode|lower }}.png" alt="" style="width:18px; height:14px; border-radius:2px;">
+                                    <img src="{{ media_url('team', m.ccode|lower) }}" alt="" style="width:18px; height:14px; border-radius:2px;">
                                     <span style="font-size:0.82em; color:var(--text-secondary)">{{ m.ccode }}</span>
                                 </span>
                             </td>
@@ -312,7 +312,7 @@
             {% endif %}
             <div class="trophy-history-item {{ hl }}">
                 <div class="trophy-history-header">
-                    <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ t.league_id }}.png"
+                    <img src="{{ media_url('league', t.league_id) }}"
                          alt="" style="width:28px; height:28px; object-fit:contain;"
                          onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
                     <i class="fas fa-trophy" style="display:none; color:var(--yellow); font-size:1.1em;"></i>

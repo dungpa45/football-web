@@ -3,7 +3,7 @@
 {% block content %}
 <div class="container">
     <div class="page-header glass">
-        <img src="https://images.fotmob.com/image_resources/logo/leaguelogo/dark/{{ league_id }}.png" alt="">
+        <img src="{{ media_url('league', league_id) }}" alt="">
         <div>
             <div class="title">{{ league_name }}</div>
             <div class="subtitle">{{ current_season }} — Goals + Assists</div>
@@ -30,13 +30,13 @@
                     <td>{{ p.Rank }}</td>
                     <td>
                         <a href="{{ url_for('fm_player', player_id=p.ParticiantId) }}" class="player-cell">
-                            <img src="https://images.fotmob.com/image_resources/playerimages/{{ p.ParticiantId }}.png" alt="">
+                            <img src="{{ media_url('player', p.ParticiantId) }}" alt="">
                             <span>{{ p.ParticipantName }}</span>
                         </a>
                     </td>
                     <td>
                         <a href="{{ url_for('fm_team', team_id=p.TeamId) }}" class="team-cell">
-                            <img src="https://images.fotmob.com/image_resources/logo/teamlogo/{{ p.TeamId }}.png" alt="">
+                            <img src="{{ media_url('team', p.TeamId) }}" alt="">
                             <span>{{ p.TeamName }}</span>
                         </a>
                     </td>

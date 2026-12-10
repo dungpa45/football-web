@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% macro player_position_filter(filter_id) %}
+<fieldset class="player-stat-position-filter" id="{{ filter_id }}">
+    <legend>Positions</legend>
+    <div class="player-stat-position-options">
+        {% for position in player_positions %}
+        <label><input type="checkbox" value="{{ position }}" checked> {{ position }}</label>
+        {% endfor %}
+    </div>
+</fieldset>
+{% endmacro %}
+{% block title %}Player Stats - {{ league_name }}{% endblock %}
+{% block content %}
+<div class="container">
+    <div class="page-header glass top-all-header">
+        <img src="{{ media_url('league', league_id) }}" alt="">
+        <div>
+            <div class="title">Player Statistics</div>
+            <div class="subtitle">{{ league_name }} · {{ current_season }} · FotMob</div>
+        </div>
+    </div>
+
+    <details id="player-stat-scatter-details" class="glass team-stat-chart-card"
+             data-url="{{ url_for('fm_player_stat_scatter_data', league=current_league, season=current_season) }}"
+             data-min-minutes="{{ min_minutes }}">
+        <summary>Chances created vs. Successful dribbles per 90</summary>
+        <div class="team-stat-chart-content">
+            <p class="team-stat-chart-description">
+                Each point represents a player in {{ league_name }} during {{ current_season }}.
+                Showing players with more than 5 chances created and more than 1 successful dribbles per 90.
+                Hover a point to see the player, team, and statistics.
+            </p>
+            <label class="player-stat-minutes-filter" for="player-stat-min-minutes">
+                Minimum minutes played
+                <input id="player-stat-min-minutes" type="number" min="0" step="90"
+                       value="{{ min_minutes }}" inputmode="numeric">
+            </label>
+            {{ player_position_filter("player-stat-position-filter") }}
+            <p class="team-stat-message player-stat-chart-status" role="status" aria-live="polite">
+                Open the chart to load its data.
+            </p>
+            <div class="team-stat-scatter" role="img"
+                 aria-label="Scatter chart comparing player chances created and successful dribbles per 90"></div>
+        </div>
+    </details>
+
+    <details id="player-shooting-scatter-details" class="glass team-stat-chart-card"
+             data-url="{{ url_for('fm_player_shooting_scatter_data', league=current_league, season=current_season) }}"
+             data-min-minutes="{{ min_minutes }}">
+        <summary>Expected goals on target (xGOT) vs. Shots per 90</summary>
+        <div class="team-stat-chart-content">
+            <p class="team-stat-chart-description">
+                Each point represents a player in {{ league_name }} during {{ current_season }}.
+                Hover a point to see the player, team, xGOT, shots per 90, and minutes played.
+            </p>
+            <label class="player-stat-minutes-filter" for="player-shooting-min-minutes">
+                Minimum minutes played
+                <input id="player-shooting-min-minutes" type="number" min="0" step="90"
+                       value="{{ min_minutes }}" inputmode="numeric">
+            </label>
+            {{ player_position_filter("player-shooting-position-filter") }}
+            <p class="team-stat-message player-shooting-chart-status" role="status" aria-live="polite">
+                Open the chart to load its data.
+            </p>
+            <div class="team-stat-scatter" role="img"
+                 aria-label="Scatter chart comparing player expected goals on target and shots per 90"></div>
+        </div>
+    </details>
+
+    <details id="player-long-balls-scatter-details" class="glass team-stat-chart-card"
+             data-url="{{ url_for('fm_player_long_balls_scatter_data', league=current_league, season=current_season) }}"
+             data-min-minutes="{{ min_minutes }}">
+        <summary>Line-breaking passes vs. Accurate long balls</summary>
+        <div class="team-stat-chart-content">
+            <p class="team-stat-chart-description">
+                Each point represents a player in {{ league_name }} during {{ current_season }}.
+                Hover a point to see the player, team, long balls, accurate long balls, and minutes played.
+            </p>
+            <label class="player-stat-minutes-filter" for="player-long-balls-min-minutes">
+                Minimum minutes played
+                <input id="player-long-balls-min-minutes" type="number" min="0" step="90"
+                       value="{{ min_minutes }}" inputmode="numeric">
+            </label>
+            {{ player_position_filter("player-long-balls-position-filter") }}
+            <p class="team-stat-message player-long-balls-chart-status" role="status" aria-live="polite">
+                Open the chart to load its data.
+            </p>
+            <div class="team-stat-scatter" role="img"
+                 aria-label="Scatter chart comparing player long balls and accurate long balls"></div>
+        </div>
+    </details>
+
+    <details id="player-clearances-scatter-details" class="glass team-stat-chart-card"
+             data-url="{{ url_for('fm_player_clearances_scatter_data', league=current_league, season=current_season) }}"
+             data-min-minutes="{{ min_minutes }}">
+        <summary>Clearances vs. Block per 90</summary>
+        <div class="team-stat-chart-content">
+            <p class="team-stat-chart-description">
+                Each point represents a player in {{ league_name }} during {{ current_season }}.
+                Hover a point to see the player, team, clearances, blocks, and minutes played.
+            </p>
+            <label class="player-stat-minutes-filter" for="player-clearances-min-minutes">
+                Minimum minutes played
+                <input id="player-clearances-min-minutes" type="number" min="0" step="90"
+                       value="{{ min_minutes }}" inputmode="numeric">
+            </label>
+            {{ player_position_filter("player-clearances-position-filter") }}
+            <p class="team-stat-message player-clearances-chart-status" role="status" aria-live="polite">
+                Open the chart to load its data.
+            </p>
+            <div class="team-stat-scatter" role="img"
+                 aria-label="Scatter chart comparing player clearances and blocks"></div>
+        </div>
+    </details>
+</div>
+<script src="{{ url_for('static', filename='player_stats.js') }}"></script>
+{% endblock %}
